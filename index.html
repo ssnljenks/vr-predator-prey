@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Predator / Prey: movement test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body data-mode="menu">
+<div id="hud"></div>
+<main id="menu">
+  <h1>Predator / Prey</h1>
+  <p id="info">Movement test yard. There are no sticks for walking: push off the ground, walls and objects with your hands. Reach all the rings.</p>
+  <div class="row">
+    <button id="vr" disabled>Checking for headset</button>
+    <button id="flat" class="alt">Preview on this screen</button>
+  </div>
+  <dl>
+    <div><dt>In VR</dt><dd>Push with your hands to move. Hold grip to climb. Right stick turns. A or X goes back to the start.</dd></div>
+    <div><dt>Keyboard</dt><dd>WASD to move, drag to look, Space to jump. Walk into a tree or yellow hold and keep going to climb.</dd></div>
+    <div><dt>Phone</dt><dd>Left thumb moves, right thumb looks.</dd></div>
+  </dl>
+</main>
+<button id="back" class="alt">Menu</button>
+<button id="jump">Jump</button>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
