@@ -40,7 +40,8 @@ export class Locomotion {
     this.pos = V();          // where the play space origin is in the world
     this.yaw = 0;
     this.scale = 1;          // animal size
-    this.power = 1;          // launch multiplier, for animal traits
+    this.power = 1;          // launch multiplier
+    this.topSpeed = tune.move.maxSpeed;
     this.vel = V();
     this.grounded = false;
     this.headLocal = V();
@@ -57,6 +58,18 @@ export class Locomotion {
   resetHands() {
     for (const h of this.hands) { h.ready = h.touch = h.settle = false; h.hold = h.ignore = null; h.free = 0; }
     this.history.length = 0;
+  }
+
+  /** Become an animal: its size, strength and speed. No argument means a plain full-size body. */
+  become(animal) {
+    this.scale = animal?.scale ?? 1; this.power = animal?.power ?? 1; this.topSpeed = animal?.topSpeed ?? this.tune.move.maxSpeed;
+    this.resetHands(); this._updateHead();
+  }
+
+  /** A sudden burst, for dashes and lunges. Hands come free so they don't stop it. */
+  burst(v) {
+    this.vel.copy(v); this.history.length = 0; this.grounded = false;
+    for (const h of this.hands) { h.touch = h.settle = false; h.hold = null; h.free = .25; }
   }
 
   /** Put the player's head above a point on the ground. */
@@ -113,6 +126,9 @@ export class Locomotion {
     if (jump) { this.pos.add(_w.copy(this.head).sub(this.toWorld(head, _c))); this.resetHands(); }
     this._updateHead();
   }
+
+  /** Free flight for ghosts: no gravity, no walls. */
+  fly(input, move) { this.trackHead(input.head); this._snapTurn(input.turn || 0); this.pos.add(move); this.vel.set(0, 0, 0); this._updateHead(); }
 
   _snapTurn(x) {
     const { turn } = this.tune;
@@ -188,7 +204,7 @@ export class Locomotion {
     _w.set(0, 0, 0);
     for (const x of this.history) _w.addScaledVector(x.v, x.t / total);
     if (_w.length() < move.launchMin) return;
-    this.vel.copy(_w).multiplyScalar(move.launch * k).clampLength(0, move.maxSpeed * k);
+    this.vel.copy(_w).multiplyScalar(move.launch * k).clampLength(0, this.topSpeed);
     this.onEvent({ type: 'launch', speed: this.vel.length() });
   }
 

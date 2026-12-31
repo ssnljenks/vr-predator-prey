@@ -3,26 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Predator / Prey: movement test</title>
+<title>FERAL</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/src/style.css">
 </head>
 <body data-mode="menu">
 <div id="hud"></div>
+<div id="message" role="status"></div>
 <main id="menu">
-  <h1>Predator / Prey</h1>
-  <p id="info">Movement test yard. There are no sticks for walking: push off the ground, walls and objects with your hands. Reach all the rings.</p>
+  <h1>FERAL</h1>
+  <p id="info">One wolf. Nine mice. Three minutes. Every minute it howls, and everyone is revealed.</p>
+  <fieldset>
+    <legend>Play as</legend>
+    <label><input type="radio" name="role" value="random" checked><span>Random</span></label>
+    <label><input type="radio" name="role" value="mouse"><span>Mouse</span></label>
+    <label><input type="radio" name="role" value="wolf"><span>Wolf</span></label>
+  </fieldset>
   <div class="row">
     <button id="vr" disabled>Checking for headset</button>
-    <button id="flat" class="alt">Preview on this screen</button>
+    <button id="flat">Play on this screen</button>
+    <button id="yard" class="alt">Practice yard</button>
   </div>
   <dl>
-    <div><dt>In VR</dt><dd>Push with your hands to move. Hold grip to climb. Right stick turns. A or X goes back to the start.</dd></div>
-    <div><dt>Keyboard</dt><dd>WASD to move, drag to look, Space to jump. Walk into a tree or yellow hold and keep going to climb.</dd></div>
-    <div><dt>Phone</dt><dd>Left thumb moves, right thumb looks.</dd></div>
+    <div><dt>In VR</dt><dd>Push off things with your hands to move. Grip climbs. Trigger uses your ability. Right stick turns. B or Y goes back to camp. Choose your animal at the camp.</dd></div>
+    <div><dt>Keyboard</dt><dd>WASD to move, drag to look, Space to jump, E for your ability. Walk into a tree to climb it.</dd></div>
+    <div><dt>Phone</dt><dd>Left thumb moves, right thumb looks. Get close to catch mice as the wolf.</dd></div>
   </dl>
 </main>
 <button id="back" class="alt">Menu</button>
+<button id="ability">Use</button>
 <button id="jump">Jump</button>
 <script type="module" src="/src/main.js"></script>
 </body>
