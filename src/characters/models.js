@@ -136,7 +136,7 @@ export class AnimalPool {
  */
 export function pawTurn(out, hand, aim, yaw, right, dt) {
   _q.setFromAxisAngle(UP, yaw).multiply(aim); _z.set(0, 0, -1).applyQuaternion(_q);
-  if (hand.touch) _y.copy(hand.normal); else _y.set(right ? .8 : -.8, .6, 0).applyQuaternion(_q);
+  if (hand.touch || hand.slide) _y.copy(hand.normal); else _y.set(right ? .8 : -.8, .6, 0).applyQuaternion(_q);
   const into = Math.min(.4, Math.max(0, -_z.dot(_y)));                      // reaching straight at a wall points the claws up it
   _z.addScaledVector(_x.set(0, 1, 0).applyQuaternion(_q), into).addScaledVector(_y, -_z.dot(_y));
   if (_z.lengthSq() < 1e-6) return;

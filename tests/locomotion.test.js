@@ -154,3 +154,72 @@ test('ten minutes of random flailing never breaks out, sinks a hand or goes too 
   }
   assert.ok(p.deepest > R - .03, `hand sank to ${p.deepest}`);
 });
+
+/* ---------- Keeping momentum ---------- */
+
+const ground = v => Math.hypot(v.x, v.z);
+/** Skimming along the floor at 4 m/s as a given animal, hands clear. */
+function skim(animal, world = flat()) {
+  const p = player(world); if (animal) { p.loco.become(TUNE.animals[animal]); p.loco.placeAt(0, 0, 0); }
+  p.input.hands.forEach(h => { h.pos.y = 1.55; }); p.wait(.4); p.loco.vel.set(0, 0, -4);
+  /** Put a hand this many body-scaled metres into the floor. */
+  p.sink = (i, d) => { p.input.hands[i].pos.y = (-p.loco.pos.y + (R - d) * p.loco.scale) / p.loco.scale; };
+  return p;
+}
+const alone = (animal, t) => ground(skim(animal).wait(t).loco.vel);
+
+for (const animal of [null, 'mouse', 'wolf']) {
+  const name = animal || 'person';
+  test(`a light touch does not slow you down (${name})`, () => {
+    const p = skim(animal); for (let i = 0; i < 24; i++) { if (i > 5 && i < 14) p.sink(1, .015); else p.input.hands[1].pos.y = 1.55; p.tick(); }
+    assert.ok(p.events.some(e => e.type === 'contact' && e.hand === 1), 'never touched'); assert.ok(ground(p.loco.vel) > alone(animal, 24 / 72) - .05, `${ground(p.loco.vel)}`);
+  });
+  test(`dragging a hand along the floor keeps your speed (${name})`, () => {
+    const p = skim(animal); for (let i = 0; i < 36; i++) { p.sink(0, .02); p.tick(); assert.ok(!p.loco.hands[0].touch, 'hand stuck to the floor'); }
+    assert.ok(ground(p.loco.vel) > alone(animal, .5) - .05, `${ground(p.loco.vel)}`); assert.ok(p.deepest > R * p.loco.scale - .002, 'hand sank into the floor');
+  });
+  test(`swinging a hand forward low over the floor does not drag you back (${name})`, () => {
+    const p = skim(animal); for (let i = 0; i < 14; i++) { p.input.hands[0].pos.z = .3 - i * .05; p.sink(0, .02); p.tick(); }
+    assert.ok(ground(p.loco.vel) > alone(animal, 14 / 72) - .05); assert.ok(p.loco.vel.z < -2);
+  });
+  test(`landing while moving keeps you moving, hands down or not (${name})`, () => {
+    for (const down of [false, true]) {
+      const p = skim(animal); p.loco.pos.y += 1; if (down) p.input.hands.forEach(h => { h.pos.y = 1.1; });
+      p.wait(.35); const air = ground(p.loco.vel); let low = 9; while (!p.loco.grounded && !p.loco.hands.some(h => h.slide || h.touch)) p.tick();
+      for (let i = 0; i < 15; i++) { p.tick(); low = Math.min(low, ground(p.loco.vel)); }
+      assert.ok(low > air * .55, `${down ? 'hands down' : 'on the belly'}: ${air.toFixed(1)} to ${low.toFixed(1)} m/s`);
+    }
+  });
+  test(`glides over small ridges instead of stopping (${name})`, () => {
+    for (const h of [.02, .05]) {
+      const w = flat(); for (let i = 0; i < 3; i++) w.box([0, h / 2, -1 - i * .5], [4, h, .12]);
+      const p = skim(animal, w); let jolt = 0, y = p.loco.head.y; for (let i = 0; i < 72; i++) { p.tick(); jolt = Math.max(jolt, p.loco.head.y - y); y = p.loco.head.y; }
+      assert.ok(p.loco.head.z < -1.55, `${h * 100} cm ridge stopped you at ${p.loco.head.z.toFixed(2)}`); assert.ok(jolt < .06, `jolted up ${jolt}`);
+    }
+  });
+}
+
+test('pressing down while standing still plants, and pulling moves you', () => {
+  const p = player(flat()).wait(.4).arms([-.2, -.62, -.4], [.2, -.62, -.4], .15); assert.ok(p.loco.hands.every(h => h.touch), 'hands did not plant');
+  const z = p.loco.head.z; p.arms([-.2, -.62, 0], [.2, -.62, 0], .4); assert.ok(z - p.loco.head.z > .35, `moved ${z - p.loco.head.z}`);
+});
+test('pushing your hands forwards into the floor brakes', () => {
+  const p = skim(null); for (let i = 0; i < 22; i++) { p.input.hands.forEach(h => { h.pos.y = 1; h.pos.z = -.1 - i / 72 * 1.4; }); p.tick(); } assert.ok(ground(p.loco.vel) < 1.2, `${ground(p.loco.vel)}`);
+});
+test('a tall edge is still a wall', () => {
+  const w = flat(); w.box([0, .25, -2], [4, .5, .3]); const p = skim(null, w).wait(1.5); assert.ok(p.loco.head.z > -1.85 + .1);
+});
+test('hands still catch you on a wall when you press into it', () => {
+  const w = flat(); w.box([0, 3, -.6], [4, 6, .2]); const p = player(w, { at: [0, 2, 0] }); p.input.hands.forEach((h, i) => h.pos.set(i ? .2 : -.2, 1.6, -.56)); p.wait(.6);
+  assert.ok(p.loco.hands.every(h => h.touch)); const y = p.loco.head.y; p.wait(.5); assert.ok(Math.abs(p.loco.head.y - y) < .03, 'slid down the wall');
+});
+test('running with messy arms never stalls, for either animal', () => {
+  for (const [animal, least] of [['mouse', 3.4], ['wolf', 3.8]]) {
+    let s = 3; const r = () => { s = s * 16807 % 2147483647; return s / 2147483647 * 2 - 1; }, p = skim(animal); p.loco.vel.set(0, 0, 0); const ph = [0, 0], amp = [1, 1], low = [0, 0]; let stalled = 0, z = p.loco.head.z; const from = z;
+    for (let i = 0; i < 72 * 8; i++) {
+      p.input.hands.forEach((h, k) => { ph[k] += 1.8 * Math.PI * 2 / 72 * (1 + .15 * r()); if (i % 20 === k * 7) { amp[k] = 1 + .35 * r(); low[k] = .05 * r(); } h.pos.set(k ? .25 : -.25, 1.08 - low[k] - .16 * Math.sin(ph[k]) * amp[k], -.1 - .38 * Math.cos(ph[k]) * amp[k]); });
+      p.tick(); if (i > 72 && (z - p.loco.head.z) * 72 < 1) stalled++; z = p.loco.head.z;
+    }
+    const speed = (from - z) / 8; assert.ok(speed > least, `${animal} ran ${speed.toFixed(2)} m/s`); assert.ok(stalled < 10, `${animal} stalled for ${stalled} frames`);
+  }
+});
