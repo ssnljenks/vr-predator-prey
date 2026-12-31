@@ -311,7 +311,7 @@ if (part === 'all' || part === 'screen') {
   }
   check('F, 1, 2 and 3 pick up a body and tear a leg, the head and the torso', await page.evaluate(() => game.bodies.groups.length === 4), `${await page.evaluate(() => game.bodies.groups.length)} pieces`);
   await page.keyboard.press('KeyF'); await page.waitForFunction(() => !game.bodies.holds[0], null, { timeout: 5000 }).catch(() => {}); check('F again throws it', await page.evaluate(() => !game.bodies.holds[0]));
-  await page.evaluate(() => { game.round.left = .1; }); await page.waitForFunction(() => game.mode === 'menu', null, { timeout: 40000 }).catch(() => {});
+  await page.evaluate(() => { game.round.grace = 0; game.round.left = .1; game.TUNE.round.endPause = 1; }); await page.waitForFunction(() => game.mode === 'menu', null, { timeout: 40000 }).catch(() => {});
   check('The result shows on the menu after a round', (await page.textContent('#info')).includes('survived'), await page.textContent('#info'));
   await page.check('input[name=gore][value="0"]', { force: true }); await page.reload(); await page.waitForFunction(() => window.game);
   check('The gore choice is remembered', await page.evaluate(() => game.TUNE.gore === 0 && document.querySelector('input[name=gore]:checked').value === '0'));
