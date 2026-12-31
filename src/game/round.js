@@ -1,6 +1,7 @@
 import { V } from '../core/math.js';
 import { TUNE } from '../tuning.js';
 import { Nav } from './nav.js';
+import { Tracks } from './tracks.js';
 import { PreyBot, WolfBot } from './bots.js';
 
 const _d = V(), _m = V();
@@ -19,14 +20,15 @@ export const afterPick = (missed, picked) => missed.map((m, i) => i === picked ?
  *
  * A player is plain data: { id, species, scale, alive, head, yaw, hands, phase, human }.
  * Computer players fill theirs in here. A real player's is filled in from outside each
- * frame, which is also how online players would work.
+ * frame, which is also how online players would work. `airborne` stops a jumping mouse
+ * leaving footprints.
  *
  * Events: release, howl, reveal, revealEnd, caught {player}, end {winner},
  *         dash/growl/lunge/step {player}
  */
 export class Round {
   constructor(map, { role = 'mouse', rng = Math.random, onEvent = () => {}, time = TUNE.round.time } = {}) {
-    Object.assign(this, { map, rng, emit: onEvent, left: time, length: time, grace: TUNE.round.headStart, over: null, revealFor: 0, clock: 0, scent: [], scentIn: 0 });
+    Object.assign(this, { map, rng, emit: onEvent, left: time, length: time, grace: TUNE.round.headStart, over: null, revealFor: 0, clock: 0, tracks: new Tracks(map.world) });
     map.navs ||= Object.fromEntries(Object.entries(TUNE.animals).map(([k, a]) => [k, new Nav(map.world, map.half, a.nav)]));
     this.navs = map.navs;
     const T = TUNE.round, make = (id, species, at, human) => {
@@ -95,13 +97,9 @@ export class Round {
         else if (this.revealFor > 0) this._reveal(dt);
       } else if (this.revealFor > 0) this._reveal(dt);
     }
-    this.scentIn -= dt;
-    if (this.scentIn <= 0) {
-      this.scentIn = TUNE.scent.every;
-      for (const p of this.prey) if (p.alive) this.scent.push({ owner: p, t: this.clock, pos: V(p.head.x, Math.max(.03, p.head.y - .5 * p.scale), p.head.z) });
-      while (this.scent.length && this.clock - this.scent[0].t > TUNE.scent.lasts) this.scent.shift();
-    }
     for (const b of this.bots) { if (this.over) return; if (b.p.alive) b.update(dt); }
+    for (const p of this.prey) if (p.alive) this.tracks.walk(p, this.clock, dt);
+    this.tracks.fade(this.clock);
     if (this.left <= 0) { this.left = 0; this.finish('prey'); }
   }
   _reveal(dt) { this.revealFor -= dt; if (this.revealFor <= 0) this.emit({ type: 'revealEnd' }); }

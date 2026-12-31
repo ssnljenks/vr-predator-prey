@@ -145,9 +145,10 @@ export class WolfBot extends Bot {
       return;
     }
     if (this.goal) return;
-    // Nothing in sight: pick up a fresh scent.
+    // Nothing in sight: smell anyone right here, even keeping still, or pick up fresh tracks.
+    for (const q of round.prey) if (q.alive && !this.skip.has(q.id) && flatDist(q.head, this.feet) < T.smell) { this.target = q; this.lost = 0; return; }
     let newest = -Infinity;
-    for (const s of round.scent) if (s.t > newest && s.owner.alive && !this.skip.has(s.owner.id) && flatDist(s.pos, this.feet) < T.smell) { newest = s.t; this.target = s.owner; this.lost = 0; }
+    for (const s of round.tracks.list) if (s.t > newest && s.owner.alive && !this.skip.has(s.owner.id) && flatDist(s.pos, this.feet) < T.smell) { newest = s.t; this.target = s.owner; this.lost = 0; }
   }
 
   /** Path to the best spot for grabbing the goal, which may be inside a tunnel. */

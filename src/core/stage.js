@@ -2,6 +2,26 @@ import * as THREE from 'three';
 import { TUNE } from '../tuning.js';
 import { V, clamp } from './math.js';
 
+/** The night sky: lighter at the horizon where it meets the mist, with a moon and a few stars. */
+function makeSky(toMoon) {
+  const u = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, moon: { value: new THREE.Color() }, to: { value: toMoon } };
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: u,
+    vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(modelViewMatrix)*position*50.,1.);}',
+    fragmentShader: `varying vec3 d;uniform vec3 low,high,moon,to;float h(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+      void main(){vec3 n=normalize(d);float up=smoothstep(.12,.75,n.y);vec3 c=mix(low,high,up);float m=dot(n,to);
+      c+=moon*(smoothstep(.99935,.9995,m)*.9+pow(max(m,0.),220.)*.16+pow(max(m,0.),14.)*.07);vec3 q=n*90.,f=fract(q)-.5;float s=h(floor(q));c+=vec3(.5)*step(.993,s)*smoothstep(.22,.0,length(f))*up;
+      gl_FragColor=vec4(c,1.);\n#include <colorspace_fragment>\n}` }));
+  sky.frustumCulled = false; sky.renderOrder = -10; return { sky, u };
+}
+
+/** Two crossed sheets of flame for the campfire. */
+function makeFlame() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d'); x.globalCompositeOperation = 'lighter';
+  for (const [px, w, h, a] of [[32, 20, 118, .5], [22, 13, 78, .5], [43, 12, 88, .45], [32, 11, 70, .9]]) { x.save(); x.translate(px, 124); x.scale(w / 50, h / 100); const g = x.createRadialGradient(0, -26, 2, 0, -34, 64); g.addColorStop(0, `rgba(255,225,150,${a})`); g.addColorStop(.4, `rgba(255,130,35,${a * .7})`); g.addColorStop(1, 'rgba(160,20,0,0)'); x.fillStyle = g; x.beginPath(); x.moveTo(0, -100); x.bezierCurveTo(14, -66, 50, -42, 42, -14); x.quadraticCurveTo(30, 2, 0, 0); x.quadraticCurveTo(-30, 2, -42, -14); x.bezierCurveTo(-50, -42, -10, -60, 0, -100); x.fill(); x.restore(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const mat = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }), g = new THREE.Group();
+  for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(.42, .62).translate(0, .29, 0), mat); m.rotation.y = i * 1.047; g.add(m); } g.visible = false; return g;
+}
+
 /* How each place is lit. Fog is [start, end] in metres. */
 const MOODS = {
   yard: { sky: 0x3a4a50, fog: [12, 60], hemi: [0xa9c0c8, 0x54503f, 2.6], moon: [0xe6dcc0, 2.4], torch: 0 },
@@ -35,6 +55,7 @@ export function makeStage() {
   scene.add(hemi, moon, torch, torch.target, ...flickers);
 
   const bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.09, 0), new THREE.MeshBasicMaterial({ color: 0xffd28a }), 8); bulbs.frustumCulled = false; scene.add(bulbs);
+  const { sky, u: skyLook } = makeSky(moon.position.clone().normalize()), flame = makeFlame(); scene.add(sky, flame);
   let sources = []; const m4 = new THREE.Matrix4(), hot = new THREE.Color();
 
   return {
@@ -42,13 +63,17 @@ export function makeStage() {
     mood(name) {
       const m = MOODS[name]; scene.background.set(m.sky); scene.fog.color.set(m.sky); [scene.fog.near, scene.fog.far] = m.fog;
       hemi.color.set(m.hemi[0]); hemi.groundColor.set(m.hemi[1]); hemi.intensity = m.hemi[2]; moon.color.set(m.moon[0]); moon.intensity = m.moon[1]; torch.intensity = m.torch;
+      skyLook.low.value.set(m.sky); skyLook.high.value.set(m.sky).multiplyScalar(.22); skyLook.moon.value.set(m.moon[0]);
     },
     /** Tell the stage where a map's lamps and fire are. */
     setMap(map) {
       sources = [...(map.lamps || []), map.bulb, map.fire].filter(Boolean).map((p, i) => ({ pos: V(...p), fire: p === map.fire, seed: i * 7.3, level: 1 }));
-      for (let i = 0; i < 8; i++) bulbs.setMatrixAt(i, sources[i] ? m4.makeScale(1, sources[i].fire ? 3 : 1, 1).setPosition(sources[i].pos) : m4.makeScale(0, 0, 0));
+      for (let i = 0; i < 8; i++) bulbs.setMatrixAt(i, sources[i] && !sources[i].fire ? m4.makeScale(1, 1, 1).setPosition(sources[i].pos) : m4.makeScale(0, 0, 0));
+      flame.visible = !!map.fire; if (map.fire) flame.position.set(...map.fire);
       bulbs.instanceMatrix.needsUpdate = true; renderer.shadowMap.needsUpdate = true;
     },
+    /** Redraw the still shadows, once everything has arrived. */
+    refresh() { renderer.shadowMap.needsUpdate = true; },
     /** Aim the flashlight and make the nearest lamps flicker. */
     light(t, head, dir) {
       torch.position.copy(head); torch.target.position.copy(head).addScaledVector(dir, 4);
@@ -58,7 +83,7 @@ export function makeStage() {
       });
       if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
       const near = sources.slice().sort((a, b) => a.pos.distanceToSquared(head) - b.pos.distanceToSquared(head));
-      flickers.forEach((l, i) => { const s = near[i]; l.intensity = s ? s.level * (s.fire ? 14 : 9) : 0; if (s) l.position.copy(s.pos); });
+      flickers.forEach((l, i) => { const s = near[i]; l.intensity = s ? s.level * (s.fire ? 14 : 9) : 0; if (s) { l.position.copy(s.pos); if (s.fire) { l.position.y += .45; flame.scale.set(.9 + s.level * .15, .55 + s.level * .55, .9 + s.level * .15); flame.rotation.y = Math.sin(t * 1.7) * .3; } } });
     },
     resize() {
       if (renderer.xr.isPresenting) return;

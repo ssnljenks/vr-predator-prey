@@ -1,9 +1,10 @@
 /* Plays the built game in the IWER headset emulator and checks it end to end.
-   Run with `npm run test:vr`, or `node tests/headset.mjs yard|feral|screen` for one part of an
+   Run with `npm run test:vr`, or `node tests/headset.mjs yard|feral|models|screen` for one part of an
    already built game. Screenshots land in tests/shots/. */
 import { chromium, devices } from 'playwright';
 import { preview } from 'vite';
 import { mkdirSync } from 'node:fs';
+import { standing, fourLegs } from './makeRig.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url)), shots = `${root}tests/shots/`;
@@ -62,6 +63,14 @@ if (part === 'all' || part === 'yard') {
   w = await page.evaluate(() => where());
   check('Swinging your arms runs forward', w.head[2] < -4, `${(-w.head[2]).toFixed(1)} m in 4 s, up and over the logs`);
   check('Controllers vibrate on contact', await page.evaluate(() => ['left', 'right'].every(h => pulses.some(p => p[0] === h && p[1] > 0))));
+
+  // The tuning buttons beside the start.
+  const press = (id, way) => page.evaluate(async ([id, way]) => { const d = game.map.tuning.list.find(d => d.id === id && d.way === way).at, l = game.loco; await teleport(d.x + .55 * l.scale + .1, 0, d.z, Math.PI / 2); const o = [0, (d.y - l.head.y) / l.scale, -(l.head.x - d.x) / l.scale + .05]; await arms([-.25, .2, -.2], [0, .1, -.2], .1); await arms(null, o, .2); await drive(.12); await arms(null, [.25, .1, -.2], .15); }, [id, way]);
+  const nums = () => page.evaluate(() => [game.TUNE.move.gravity, game.TUNE.animals.wolf.topSpeed, game.TUNE.animals.wolf.power, game.loco.topSpeed, game.loco.scale]);
+  const n0 = await nums(); await press('gravity', 1); await press('speed', -1); await press('power', 1); const n1 = await nums();
+  check('Yard buttons change gravity, top speed and launch power', Math.abs(n1[0] - n0[0] - .5) < 1e-6 && Math.abs(n0[1] - n1[1] - .2) < 1e-6 && Math.abs(n1[2] - n0[2] - .04) < 1e-6 && n1[3] === n1[1], n1.join(', ')); await shot('yard-dials');
+  await press('animal', 0); const n2 = await nums(); check('You can switch to the mouse there', n2[4] === .5 && n2[3] === await page.evaluate(() => game.TUNE.animals.mouse.topSpeed)); await shot('yard-dials-mouse');
+  await press('reset', 0); check('Reset puts the numbers back', (await nums()).slice(0, 3).join() === n0.slice(0, 3).join()); await press('animal', 0); check('And back to the wolf', (await nums())[4] === 1.15);
 
   await page.evaluate(() => teleport(7, 0, -4.35));
   const y0 = (await page.evaluate(() => where())).head[1];
@@ -124,7 +133,7 @@ if (part === 'all' || part === 'feral') {
   let r = await page.evaluate(() => ({ state: game.state, me: game.me?.species, scale: game.loco.scale, prey: game.round?.preyLeft, left: game.round?.left }));
   check('Touching the MOUSE post starts a round as a mouse', r.state === 'play' && r.me === 'mouse' && r.scale === .5 && r.prey === 9 && r.left > 175, JSON.stringify(r));
   await page.evaluate(async () => { game.round.grace = 99; await teleport(4, 0, 12, .3); await arms([-.2, -.42, -.4], [.2, -.42, -.4], .2); await drive(.4); }); await shot('feral-2-mouse');
-  const cost = async () => page.evaluate(() => [game.stats.calls, game.stats.triangles]);
+  const cost = async () => page.evaluate(async () => { game.setDetail(0); game.stats.slow = -9; await drive(.1); return [game.stats.calls, game.stats.triangles]; });
   let most = await cost();
 
   // Crawl through a tunnel with the arms, at mouse size.
@@ -159,11 +168,37 @@ if (part === 'all' || part === 'feral') {
     const local = q.head.clone().sub(l.head).divideScalar(l.scale); await arms([local.x, local.y, local.z], null, .25); await drive(.2); return [near, q.alive, r.preyLeft];
   });
   check('The wolf catches a mouse by touching it with a paw', caught[0] && !caught[1], `${caught[2]} left`);
-  check('The wolf can see scent trails', await page.evaluate(() => game.round.scent.length > 5));
+  check('The wolf can see footprints', await page.evaluate(async () => { game.round.bots[5].update = function (dt) { this.feet.z += (this.way ??= this.feet.z > 0 ? -1 : 1) * 2 * dt; this.settle(dt); }; await drive(1.5); return game.round.tracks.list.length > 8 && game.fx.prints.mesh.visible; }));
   most = (await cost()).map((v, i) => Math.max(v, most[i])); console.log(`INFO  Forest, both eyes: ${most[0]} draw calls, ${most[1]} triangles`);
+  const thin = await page.evaluate(async () => { const out = []; for (const l of [0, 3]) { game.setDetail(l); game.stats.slow = -9; await drive(.1); out.push(game.stats.triangles); } game.setDetail(0); game.stats.slow = 3; await new Promise(r => setTimeout(r, 1500)); out.push(game.stats.detail); return out; });
+  check('If the frame rate stays low, detail drops by itself', thin[1] < thin[0] - 15000 && thin[2] > 0, thin.join(', '));
   await page.evaluate(async () => { game.round.prey.forEach(p => game.round.capture(p)); await drive(.4); });
   check('Catching everyone wins', await page.evaluate(() => game.round.over === 'predator')); await shot('feral-9-win');
   check('No errors in the round', !errors.length, errors.join(' | ')); await page.close();
+}
+
+/* ---------- Loading rigged GLB animals ---------- */
+if (part === 'all' || part === 'models') {
+  const page = await browser.newPage({ viewport: { width: 900, height: 560 } }), errors = watch(page);
+  const files = { 'standing.glb': await standing({ size: 1.3, turn: .8 }), 'four.glb': await fourLegs({ size: .4 }), 'plain.glb': await fourLegs({ plain: true, size: 60 }) };
+  await page.route('**/test-models/*', r => { const f = files[r.request().url().split('/').pop()]; return f ? r.fulfill({ body: f, contentType: 'model/gltf-binary' }) : r.fulfill({ body: 'not a model' }); });
+  await page.goto(url); await page.waitForFunction(() => window.game); await page.check('input[value=wolf]', { force: true }); await page.click('#flat'); await page.waitForTimeout(500);
+  for (const file of Object.keys(files)) {
+    const r = await page.evaluate(async file => {
+      const rig = await game.loadModel('mouse', `test-models/${file}`); await game.loadModel('wolf', `test-models/${file}`);
+      const G = game.round; G.grace = 99; game.loco.placeAt(0, 0, 17); game.flat.yaw = 0; game.flat.pitch = -.2;
+      G.bots.forEach((b, i) => { b.update = () => { b.speed = 2; b.settle(.004); }; if (i < 3) { b.feet.set(-1 + i, 0, 15); b.p.yaw = Math.PI + (i - 1) * 1.2; } }); await new Promise(r => setTimeout(r, 500));
+      const V = game.loco.head.constructor, A = game.pools.mouse.rigged[0], q = G.prey[0], spot = o => new V().setFromMatrixPosition(o.matrixWorld), S = q.scale;
+      const off = [A.bones.armL, A.bones.armR].map((c, i) => spot(c[2]).distanceTo(q.hands[i])), dir = new V(-Math.sin(q.yaw), 0, -Math.cos(q.yaw)), head = spot(A.bones.head);
+      const facing = spot(A.bones.armR[0]).sub(spot(A.bones.armL[0])).normalize(), right = new V(-dir.z, 0, dir.x), feet = [A.bones.legL, A.bones.legR].map(c => spot(c[2]).y);
+      const me = game.pools.wolf.rigged[0], mine = [me.bones.armL, me.bones.armR].map((c, i) => spot(c[2]).distanceTo(G.predator.hands[i]));
+      return { armed: rig.armed, off: Math.max(...off, ...mine), head: head.distanceTo(q.head) / S, facing: facing.dot(right), feet, own: me.own.length > 0 && me.own.every(m => m.visible && m.geometry.index.count > 0) && me.meshes.every(m => !m.visible), tris: rig.triangles };
+    }, file);
+    check(`${file}: arms reach the hands, facing the right way`, r.armed && r.off < .02 && r.facing > .95 && r.head < .3, JSON.stringify(r)); check(`${file}: feet are near the ground, and you only see your own arms`, r.feet.every(y => y > -.06 && y < .15) && r.own);
+    await page.screenshot({ path: `${shots}model-${file.replace('.glb', '')}.png` });
+  }
+  const bad = await page.evaluate(async () => { const before = game.pools.mouse.rigged; try { await game.loadModel('mouse', 'test-models/broken.glb'); return 'loaded'; } catch { return game.pools.mouse.rigged === before ? 'kept' : 'lost'; } });
+  check('A broken file is ignored', bad === 'kept'); check('No errors loading models', !errors.length, errors.join(' | ')); await page.close();
 }
 
 /* ---------- Desktop preview ---------- */
@@ -183,8 +218,8 @@ if (part === 'all' || part === 'screen') {
   await page.click('#back'); check('Menu button works', await page.isVisible('#menu'));
   await page.check('input[value=mouse]', { force: true }); await page.click('#flat'); await page.waitForTimeout(700);
   check('Mouse round starts on screen', await page.evaluate(() => game.state === 'play' && game.me.species === 'mouse')); await page.screenshot({ path: `${shots}screen-mouse.png` });
-  await page.evaluate(() => { game.round.grace = 0; game.round.capture(game.me); }); await page.keyboard.down('KeyW'); const g = await page.evaluate(() => game.loco.head.toArray()); await page.waitForTimeout(800); await page.keyboard.up('KeyW');
-  check('Ghost flies on screen', await page.evaluate(g => !game.me.alive && Math.hypot(game.loco.head.x - g[0], game.loco.head.z - g[2]) > 1, g));
+  await page.evaluate(() => { game.round.grace = 0; game.round.capture(game.me); }); await page.keyboard.down('KeyW'); const g = await page.evaluate(() => game.loco.head.toArray());
+  check('Ghost flies on screen', await page.waitForFunction(g => !game.me.alive && Math.hypot(game.loco.head.x - g[0], game.loco.head.z - g[2]) > 1, g, { timeout: 8000 }).then(() => true, () => false)); await page.keyboard.up('KeyW');
   await page.click('#back'); await page.check('input[value=wolf]', { force: true }); await page.click('#flat'); await page.waitForTimeout(500);
   await page.evaluate(() => { game.round.grace = 0; game.loco.placeAt(0, 0, 17); game.flat.yaw = 0; const b = game.round.bots[0]; b.update = () => {}; b.p.head.set(0, .28, 14); });
   await page.keyboard.press('KeyE'); await page.waitForFunction(() => game.round.preyLeft < 9, null, { timeout: 8000 }).catch(() => {});

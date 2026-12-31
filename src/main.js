@@ -6,19 +6,27 @@ import { wakeSound, sfx, soundAt, listenFrom } from './core/sound.js';
 import { Effects } from './core/fx.js';
 import { buildTestYard } from './world/testYard.js';
 import { buildForest } from './world/forest.js';
+import { thinPlants } from './world/plants.js';
+import { texturesReady } from './world/materials.js';
 import { renderWorld, Markers } from './world/renderWorld.js';
 import { Locomotion } from './player/locomotion.js';
 import { XRInput } from './player/xrInput.js';
 import { FlatControls } from './player/flatControls.js';
 import { AnimalPool, pawTurn } from './characters/models.js';
+import { loadRig } from './characters/riggedModel.js';
 import { Round, pickPredator, afterPick } from './game/round.js';
 import { gait } from './game/gait.js';
+import { Tuner } from './game/tuner.js';
 import { Hud } from './ui/hud.js';
 
 const $ = id => document.getElementById(id);
 const stage = makeStage(), { renderer, scene, camera, rig } = stage;
 const pools = { mouse: new AnimalPool('mouse', 10, scene), wolf: new AnimalPool('wolf', 2, scene) };
 const fx = new Effects(scene), xrInput = new XRInput(renderer), hud = new Hud(scene, camera);
+/** Models in public/models replace the placeholders. MODEL_FILES is filled in by vite.config.js. */
+const loadModel = (species, url) => loadRig(species, url).then(rig => { pools[species].useModel(rig, scene); return rig; });
+for (const species of ['mouse', 'wolf']) if (MODEL_FILES.includes(`${species}.glb`)) loadModel(species, `models/${species}.glb`).catch(e => console.warn(`${species}.glb could not be used, so the placeholder stays: ${e.message}`));
+const tuner = new Tuner(globalThis.localStorage);
 
 /* ---------- Maps: built once, then shown or hidden ---------- */
 const maps = {};
@@ -28,7 +36,7 @@ function useMap(name) {
   if (map) map.group.visible = false;
   if (!maps[name]) {
     const m = maps[name] = name === 'yard' ? buildTestYard() : buildForest();
-    m.group = renderWorld(m, scene); m.rings = new Markers(m.markers, m.group); m.pads = hud.pads(m.pads || [], m.group);
+    m.group = renderWorld(m, scene); m.rings = new Markers(m.markers, m.group); m.pads = hud.pads(m.pads || [], m.group); m.tuning = hud.dials(m, m.group);
   }
   map = maps[name]; map.group.visible = true; loco.world = map.world; stage.setMap(map);
 }
@@ -49,7 +57,7 @@ const loco = new Locomotion(null, TUNE, e => {
 const flat = new FlatControls(renderer.domElement, loco, sfx);
 const body = { species: 'mouse', scale: 1, alive: true, head: V(), yaw: 0, hands: [V(), V()], grips: [new THREE.Quaternion(), new THREE.Quaternion()], phase: 0 };   // used outside rounds
 const lookDir = V(0, 0, -1), move = V(), lastPos = V();
-let mode = 'menu', state = 'idle', round = null, me = null, cool = 0, stateTime = 0, warmup = 0, resetHeld = false, trigHeld = false, beat = 0, lastResult = '';
+let mode = 'menu', state = 'idle', round = null, me = null, cool = 0, stateTime = 0, warmup = 0, resetHeld = false, trigHeld = false, beat = 0, lastResult = '', yardAnimal = 'wolf', fastest = 0;
 const animal = () => me && TUNE.animals[me.species];
 const setState = s => { state = s; stateTime = 0; document.body.dataset.state = s; };
 
@@ -58,8 +66,24 @@ function goLobby() {
   stage.mood('lobby'); setState('lobby'); hud.lobby(lastResult); body.species = 'mouse'; body.scale = 1;
 }
 function goYard() {
-  round = me = null; useMap('yard'); loco.become(null); loco.placeAt(...map.spawn.pos, map.spawn.yaw); flat.yaw = flat.pitch = 0;
-  stage.mood('yard'); setState('yard'); body.species = 'mouse'; body.scale = 1; hud.say(mode === 'vr' ? 'PRACTICE\nB or Y goes back to camp' : 'PRACTICE YARD', 3);
+  if (me) yardAnimal = me.species;
+  round = me = null; useMap('yard'); loco.become(TUNE.animals[yardAnimal]); loco.placeAt(...map.spawn.pos, map.spawn.yaw); flat.yaw = flat.pitch = 0;
+  stage.mood('yard'); setState('yard'); body.species = yardAnimal; body.scale = loco.scale; fastest = 0; for (const d of map.tuning.list) d.down = true;
+  hud.say(mode === 'vr' ? 'PRACTICE\nB or Y goes back to camp' : 'PRACTICE YARD', 3);
+}
+
+/** Touch a button to change a number, then try it straight away. */
+function touchDials() {
+  for (const d of map.tuning.list) {
+    const near = loco.hands.some(h => h.ready && h.pos.distanceTo(d.at) < .075 + TUNE.hand.radius * loco.scale + .02), press = near && !d.down; d.down = near; d.orb.scale.setScalar(near ? .75 : 1);
+    if (!press) continue;
+    sfx.marker(); buzz(.6, 60); fastest = 0;
+    if (d.id === 'animal') { yardAnimal = yardAnimal === 'wolf' ? 'mouse' : 'wolf'; goYard(); return; }
+    if (d.id === 'reset') tuner.reset(); else tuner.nudge(d.id, yardAnimal, d.way);
+    loco.power = TUNE.animals[yardAnimal].power; loco.topSpeed = TUNE.animals[yardAnimal].topSpeed;
+  }
+  fastest = Math.max(fastest, stats.speed);
+  map.tuning.board.write(`${TUNE.animals[yardAnimal].name.toUpperCase()}\n${tuner.lines(yardAnimal).join('\n')}\nFastest so far ${fastest.toFixed(1)} m/s`);
 }
 
 /** Who's the wolf? Your missed rounds are remembered between visits. */
@@ -73,7 +97,7 @@ function chooseRole(role) {
 }
 
 function startRound(role) {
-  useMap('forest'); round = new Round(map, { role: chooseRole(role), onEvent: onRound }); me = round.human; me.grips = body.grips;
+  useMap('forest'); stats.lowest = 0; round = new Round(map, { role: chooseRole(role), onEvent: onRound }); me = round.human; me.grips = body.grips;
   loco.become(animal()); loco.placeAt(me.head.x, 0, me.head.z, me.yaw); flat.yaw = me.yaw; flat.pitch = 0; cool = 0;
   stage.mood(me === round.predator ? 'predator' : 'prey'); setState('play');
   hud.say(me === round.predator ? 'YOU ARE THE WOLF\nCatch all 9' : 'YOU ARE A MOUSE\nHide. Survive 3 minutes', 4);
@@ -120,7 +144,7 @@ function afterMove(dt) {
   stats.speed += (lastPos.distanceTo(loco.pos) / dt - stats.speed) * Math.min(1, dt * 8); lastPos.copy(loco.pos);
   const p = me?.alive ? me : body, ghost = me && !me.alive;
   if (!ghost && outside()) { if (state === 'yard') goYard(); else if (state === 'lobby') goLobby(); else loco.placeAt(...map.preySpawns[0]); }
-  p.head.copy(loco.head); p.yaw = Math.atan2(-lookDir.x, -lookDir.z);
+  p.head.copy(loco.head); p.airborne = !loco.grounded && !loco.hands.some(h => h.touch || h.slide); p.yaw = Math.atan2(-lookDir.x, -lookDir.z);
   if (mode === 'vr') loco.hands.forEach((h, i) => p.hands[i].copy(h.pos));
   else {
     const run = loco.grounded || flat.clinging ? clamp(stats.speed / 3, 0, 1) : .3, was = Math.floor(p.phase / Math.PI);
@@ -128,6 +152,7 @@ function afterMove(dt) {
     if (loco.grounded && run > .3 && Math.floor(p.phase / Math.PI) !== was) { sfx.contact(p.species === 'wolf' ? 2 : .8); if (state === 'play' && !ghost) round.footstep(p, stats.speed); }
   }
   if (state === 'yard') map.rings.update(dt, mode === 'vr' ? [loco.head, ...loco.hands.map(h => h.pos)] : [loco.head], () => { sfx.marker(); buzz(.5, 80); });
+  if (state === 'yard') touchDials();
 }
 
 function stepGame(dt) {
@@ -176,8 +201,8 @@ function stepFlat(dt) {
 
 const clock = t => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60).padStart(2, '0')}`;
 function status() {
-  if (state === 'yard') return `${stats.fps} fps\nSpeed ${stats.speed.toFixed(1)}\nRings ${map.rings.count}/${map.rings.list.length}`;
-  if (state === 'lobby') return `${stats.fps} fps\nTouch a post`;
+  if (state === 'yard') return `${stats.fps} fps\nSpeed ${stats.speed.toFixed(1)}\nGravity ${+TUNE.move.gravity.toFixed(2)}\nRings ${map.rings.count}/${map.rings.list.length}`;
+  if (state === 'lobby') return `${stats.fps} fps${stats.detail ? `, detail -${stats.detail}` : ''}\n${stats.lowest ? `Lowest last round ${stats.lowest}\n` : ''}Touch a post`;
   if (!round) return '';
   const time = round.grace > 0 ? `Wolf in ${Math.ceil(round.grace)}` : clock(round.left), a = animal().ability.name;
   return `${time}\n${round.preyLeft} prey left\n${!me.alive ? 'Ghost' : cool > 0 ? `${a} in ${Math.ceil(cool)}` : `${a} ready`}`;
@@ -198,12 +223,20 @@ function drawAnimals(t, dt) {
   for (const p of Object.values(pools)) p.flush();
 }
 
-const stats = { fps: 0, frames: 0, time: 0, speed: 0 };
+const stats = { fps: 0, frames: 0, time: 0, speed: 0, detail: 0, slow: 0, lowest: 0 };
+/** If the headset can't keep up for a few seconds, blur the edges of view more, then thin the grass, then drop the small plants. */
+function keepSmooth() {
+  if (!renderer.xr.isPresenting || document.hidden || warmup > 0) return;
+  if (state === 'play') stats.lowest = Math.min(stats.lowest || 999, stats.fps);
+  stats.slow = stats.fps < TUNE.xr.frameRate * TUNE.xr.slow ? stats.slow + .5 : 0;
+  if (stats.slow >= TUNE.xr.slowFor && stats.detail < 3) { stats.slow = 0; setDetail(stats.detail + 1); }
+}
+function setDetail(level) { stats.detail = level; renderer.xr.setFoveation(level ? 1 : TUNE.xr.foveation); for (const m of Object.values(maps)) thinPlants(m.group, level); }
 let prev = 0;
 renderer.setAnimationLoop(now => {
   const real = (now - prev) / 1000, dt = clamp(real, .001, .033), t = now / 1000; prev = now;
   stats.frames++; stats.time += real;
-  if (stats.time >= .5) { stats.fps = Math.round(stats.frames / stats.time); stats.frames = stats.time = 0; }
+  if (stats.time >= .5) { stats.fps = Math.round(stats.frames / stats.time); stats.frames = stats.time = 0; keepSmooth(); }
   if (renderer.xr.isPresenting) { if (mode === 'vr') stepVR(dt); }
   else if (mode === 'flat') { stepFlat(dt); if (mode === 'flat') hud.screen(status(), state); }
   if (mode === 'menu') {
@@ -218,10 +251,11 @@ renderer.setAnimationLoop(now => {
 });
 
 /* ---------- Menu ---------- */
+const intro = $('info').textContent;
 const setMode = m => { mode = m; flat.active = m === 'flat'; document.body.dataset.mode = m; };
 function openMenu() {
   round = me = null; useMap('forest'); stage.mood('lobby'); setState('idle'); setMode('menu'); hud.clear();
-  if (lastResult) $('info').textContent = lastResult + '. Go again?';
+  $('info').textContent = [lastResult ? `${lastResult}. Go again?` : intro, tuner.changed && `Your practice yard numbers: ${tuner.summary()}`].filter(Boolean).join(' ');
 }
 const role = () => document.querySelector('input[name=role]:checked').value;
 const enterFlat = go => { wakeSound(); setMode('flat'); loco.yaw = 0; loco.headLocal.set(0, 0, 0); for (const c in flat.keys) flat.keys[c] = false; go(); };
@@ -243,12 +277,16 @@ $('vr').onclick = async () => {
 };
 addEventListener('resize', stage.resize);
 
+let ready = false;
 const checkVR = async () => {
   let ok = false; try { ok = await navigator.xr?.isSessionSupported('immersive-vr'); } catch { /* treated as no */ }
-  $('vr').disabled = !ok; $('vr').textContent = ok ? 'Enter VR' : 'No VR headset found';
+  $('vr').disabled = !ok || !ready; $('vr').textContent = !ok ? 'No VR headset found' : ready ? 'Enter VR' : 'Loading the forest';
+  for (const id of ['flat', 'yard']) $(id).disabled = !ready;
 };
 checkVR(); navigator.xr?.addEventListener?.('devicechange', checkVR);
 openMenu();
+// Wait for the pictures, but never keep anyone out because one was slow.
+Promise.race([texturesReady(), new Promise(r => setTimeout(r, 20000))]).then(() => { ready = true; stage.refresh(); checkVR(); }); texturesReady().then(stage.refresh);
 
 // For tests and for poking at things in the browser console.
-window.game = { loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };
+window.game = { setDetail, ready: () => ready, loadModel, tuner, fx, stage, loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };
