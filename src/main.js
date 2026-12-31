@@ -11,6 +11,7 @@ import { Locomotion } from './player/locomotion.js';
 import { XRInput } from './player/xrInput.js';
 import { FlatControls } from './player/flatControls.js';
 import { AnimalPool, pawTurn } from './characters/models.js';
+import { loadRig } from './characters/riggedModel.js';
 import { Round, pickPredator, afterPick } from './game/round.js';
 import { gait } from './game/gait.js';
 import { Tuner } from './game/tuner.js';
@@ -20,6 +21,9 @@ const $ = id => document.getElementById(id);
 const stage = makeStage(), { renderer, scene, camera, rig } = stage;
 const pools = { mouse: new AnimalPool('mouse', 10, scene), wolf: new AnimalPool('wolf', 2, scene) };
 const fx = new Effects(scene), xrInput = new XRInput(renderer), hud = new Hud(scene, camera);
+/** Models in public/models replace the placeholders. MODEL_FILES is filled in by vite.config.js. */
+const loadModel = (species, url) => loadRig(species, url).then(rig => { pools[species].useModel(rig, scene); return rig; });
+for (const species of ['mouse', 'wolf']) if (MODEL_FILES.includes(`${species}.glb`)) loadModel(species, `models/${species}.glb`).catch(e => console.warn(`${species}.glb could not be used, so the placeholder stays: ${e.message}`));
 const tuner = new Tuner(globalThis.localStorage);
 
 /* ---------- Maps: built once, then shown or hidden ---------- */
@@ -271,4 +275,4 @@ checkVR(); navigator.xr?.addEventListener?.('devicechange', checkVR);
 openMenu();
 
 // For tests and for poking at things in the browser console.
-window.game = { tuner, fx, stage, loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };
+window.game = { loadModel, tuner, fx, stage, loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };
