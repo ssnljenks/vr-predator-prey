@@ -27,13 +27,13 @@ export class Hud {
 
   /** Posts with glowing tops that you touch to choose what to play. */
   pads(list, group) {
-    const colors = { mouse: 0xa8967f, random: 0xc9952c, wolf: 0xa8322c, yard: 0x6f9a8c };
+    const colors = { mouse: 0xa8967f, random: 0xc9952c, wolf: 0xa8322c, yard: 0x6f9a8c, gore: 0x74090f };
     if (list.length) { this.sign = makePanel(2.2, .8, 768); this.sign.position.set(0, 2, 56.2); group.add(this.sign); this.lobby(''); }
     return list.map(p => {
       const at = V(...p.pos), orb = new THREE.Mesh(new THREE.IcosahedronGeometry(.12, 1), new THREE.MeshLambertMaterial({ color: colors[p.id], emissive: colors[p.id], emissiveIntensity: .35, flatShading: true }));
       orb.position.copy(at); group.add(orb);
       const label = makePanel(.5, .13, 256); label.write(p.label); label.position.copy(at).add(V(0, .28, 0)); group.add(label);
-      return { id: p.id, at };
+      return { id: p.id, at, label };
     });
   }
   /** The practice yard's tuning buttons and the board that shows the numbers. */

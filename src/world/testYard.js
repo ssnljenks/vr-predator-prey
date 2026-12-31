@@ -93,6 +93,9 @@ export function buildTestYard() {
   w.box([0, 1, 7], [2.4, 2, .04], { material: 'metal' });
   sign('THIN PANEL\nYour hands should\nnever pass through', 0, 2.45, 7, Math.PI, 1.6);
 
+  /* ---- Beside the start: bodies to practise tearing ---- */
+  const bodies = [[2.6, .55, .4], [3.4, .55, 1.3], [2.4, .55, 1.9]];
+
   /* ---- To your left at the start: gravity and speed controls, low enough for a mouse ---- */
   const dials = [], X = -1.15;
   w.box([X - .2, .17, -.1], [.1, .1, 3.3], { material: 'metal' });
@@ -100,5 +103,5 @@ export function buildTestYard() {
   [['animal', 0, 'MOUSE\nOR WOLF'], ['gravity', -1, 'GRAVITY\nLESS'], ['gravity', 1, 'GRAVITY\nMORE'], ['speed', -1, 'TOP SPEED\nLESS'], ['speed', 1, 'TOP SPEED\nMORE'], ['power', -1, 'LAUNCH\nLESS'], ['power', 1, 'LAUNCH\nMORE'], ['reset', 0, 'RESET']]
     .forEach(([id, way, label], i) => dials.push({ id, way, label, pos: [X, .38, 1.35 - i * .42] }));
 
-  return { name: 'yard', dials, board: { pos: [X - .55, 1.12, -.1], yaw: Math.PI / 2 }, world: w, half: HALF, markers, signs, paint, firs, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
+  return { name: 'yard', bodies, dials, board: { pos: [X - .55, 1.12, -.1], yaw: Math.PI / 2 }, world: w, half: HALF, markers, signs, paint, firs, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
 }

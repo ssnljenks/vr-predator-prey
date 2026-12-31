@@ -19,18 +19,30 @@
     <label><input type="radio" name="role" value="mouse"><span>Mouse</span></label>
     <label><input type="radio" name="role" value="wolf"><span>Wolf</span></label>
   </fieldset>
+  <fieldset>
+    <legend>Gore</legend>
+    <label><input type="radio" name="gore" value="0"><span>Off</span></label>
+    <label><input type="radio" name="gore" value="1"><span>Normal</span></label>
+    <label><input type="radio" name="gore" value="2"><span>Extreme</span></label>
+  </fieldset>
   <div class="row">
     <button id="vr" disabled>Checking for headset</button>
     <button id="flat">Play on this screen</button>
     <button id="yard" class="alt">Practice yard</button>
   </div>
   <dl>
-    <div><dt>In VR</dt><dd>Push off things with your hands to move. Grip climbs. Trigger uses your ability. Right stick turns. B or Y goes back to camp. Choose your animal at the camp.</dd></div>
-    <div><dt>Keyboard</dt><dd>WASD to move, drag to look, Space to jump, E for your ability. Walk into a tree to climb it.</dd></div>
+    <div><dt>In VR</dt><dd>Push off things with your hands to move. Grip climbs. Trigger uses your ability. Right stick turns. B or Y goes back to camp. Choose your animal and gore at the camp. As the wolf, grip a caught body with both paws and pull apart.</dd></div>
+    <div><dt>Keyboard</dt><dd>WASD to move, drag to look, Space to jump, E for your ability. Walk into a tree to climb it. As the wolf, F picks up a body or throws it, and 1, 2 and 3 tear it.</dd></div>
     <div><dt>Phone</dt><dd>Left thumb moves, right thumb looks. Get close to catch mice as the wolf.</dd></div>
   </dl>
 </main>
 <button id="back" class="alt">Menu</button>
+<div id="rip">
+  <button data-rip="grab">Grab</button>
+  <button data-rip="leg">Leg</button>
+  <button data-rip="head">Head</button>
+  <button data-rip="split">Split</button>
+</div>
 <button id="ability">Use</button>
 <button id="jump">Jump</button>
 <script type="module" src="/src/main.js"></script>

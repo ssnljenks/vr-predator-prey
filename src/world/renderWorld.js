@@ -51,7 +51,7 @@ export function renderWorld(map, scene) {
   for (const [key, list] of lots) {
     const name = key.split('|')[0], keep = ['position', 'normal', 'uv', ...(list[0].attributes.color ? ['color'] : [])];
     const g = mergeGeometries(list.map(g => { const q = g.index ? g.toNonIndexed() : g; for (const a of Object.keys(q.attributes)) if (!keep.includes(a)) q.deleteAttribute(a); return q; }));
-    const o = mesh(g, M[name], !FLAT.includes(name), !['paint', 'leaves'].includes(name)); if (name === 'stain') o.renderOrder = 1;
+    const o = mesh(g, M[name], !FLAT.includes(name), !['paint', 'leaves'].includes(name)); o.name = name; if (name === 'stain') o.renderOrder = 1;
   }
   for (const s of map.signs) {
     const lines = s.text.split('\n').length, panel = makePanel(s.width, s.width * (.08 + lines * .17), 512, s.tone);

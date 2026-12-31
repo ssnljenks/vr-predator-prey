@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, UP } from '../core/math.js';
+import { PARTS } from '../game/anatomy.js';
 import { RiggedAnimal } from './riggedModel.js';
 
 /*
@@ -32,6 +33,28 @@ function paw({ fur, pad, claw, size = 1, clawLength = .05 }) {
   return build(parts);
 }
 
+/** The mouse in the lumps it tears into, matching game/anatomy.js, plus the whole body while it's alive. */
+function mousePieces(fur, light, pink, white) {
+  const lumps = {
+    chest: [[ball(), fur, [0, 0, 0], [.2, .17, .185]], [ball(), light, [0, -.01, -.065], [.145, .13, .135]]],
+    belly: [[ball(), fur, [0, 0, 0], [.235, .19, .225]], [ball(), light, [0, .01, -.075], [.175, .165, .165]]],
+    leg: [[ball(), fur, [0, .03, 0], [.08, .085, .095]], [ball(0), pink, [0, -.05, -.09], [.055, .028, .11]],
+      ...[-1, 0, 1].map(i => [ball(0), pink, [i * .032, -.055, -.19], [.018, .018, .03]])],
+    tail: [[tube(.55, 1, 5), pink, [0, -.05, -.13], [.035, .24, .035], [1.4, 0, 0]], [tube(.6, .95, 5), pink, [.015, .0, .06], [.023, .2, .023], [1.05, 0, -.15]], [cone(5), pink, [.05, .1, .19], [.014, .2, .014], [.6, 0, -.3]]],
+  };
+  const moved = (list, [x, y, z], flip = 1) => list.map(([g, c, p, sc, r]) => [g.clone(), c, [p[0] * flip + x, p[1] + y, p[2] + z], sc, r]);
+  const whole = [...moved(lumps.chest, PARTS.chest.at), ...moved(lumps.belly, PARTS.belly.at), ...moved(lumps.leg, PARTS.legL.at), ...moved(lumps.leg, PARTS.legR.at), ...moved(lumps.tail, PARTS.tail.at)];
+  return {
+    body: build(whole),
+    pieces: {
+      chest: build(lumps.chest), belly: build(lumps.belly), leg: build(lumps.leg), tail: build(lumps.tail),
+      arm: build([[tube(1, .85), fur, [0, -.0, 0], [.047, .44, .047]], [ball(), fur, [0, .19, 0], [.058, .06, .058]], [ball(), pink, [0, -.27, -.01], [.07, .05, .08]],
+        ...[-1, 0, 1].flatMap(i => [[ball(0), pink, [i * .042, -.29, -.075], [.024, .026, .035]], [cone(4), white, [i * .045, -.298, -.12], [.009, .03, .009], [-Math.PI / 2 - .35, 0, 0]]])]),
+    },
+    arm: build([[tube(.8, 1.1), fur, [0, .5, 0], [.045, 1, .045]]]),
+  };
+}
+
 function mouse() {
   const fur = 0x7d6f62, light = 0xa8967f, pink = 0xa56b66, dark = 0x17130f, white = 0xd9d2c0;
   return {
@@ -45,11 +68,7 @@ function mouse() {
         [cone(3), dark, [s * .12, -.05, -.27], [.004, .24, .004], [0, 0, s * -1.35]], [cone(3), dark, [s * .12, -.075, -.26], [.004, .22, .004], [0, 0, s * -1.65]],
         [new THREE.BoxGeometry(1, 1, 1), white, [s * .017, -.125, -.3], [.028, .06, .014]]]),
     ]),
-    body: build([
-      [ball(), fur, [0, -.36, .05], [.23, .27, .22]], [ball(), light, [0, -.38, -.035], [.17, .21, .16]],
-      [tube(.55, 1, 5), pink, [0, -.5, .32], [.035, .3, .035], [1.25, 0, 0]], [tube(.5, .9, 5), pink, [.03, -.43, .56], [.024, .24, .024], [1.05, 0, -.25]], [cone(5), pink, [.09, -.3, .7], [.014, .24, .014], [.5, 0, -.35]],
-    ]),
-    arm: build([[tube(.8, 1.1), fur, [0, .5, 0], [.045, 1, .045]]]),
+    ...mousePieces(fur, light, pink, white),
     paw: paw({ fur: pink, pad: 0x8a5551, claw: white, size: .9, clawLength: .028 }),
   };
 }
@@ -77,6 +96,18 @@ function wolf() {
   };
 }
 const MODELS = { mouse, wolf };
+
+/** The separate parts of a prey animal, for bodies. */
+export function pieceModels(species) { const m = MODELS[species](); return { head: m.head, ...m.pieces }; }
+
+/** A torn end: skin rim, raw muscle and a bone sticking out along +Y. Radius 1. */
+export const stumpModel = () => build([
+  [tube(1, 1.02, 9), 0x4a1214, [0, -.06, 0], [1, .16, 1]], [tube(.6, .86, 8), 0x9c2a2c, [0, .1, 0], [1, .22, 1]], [ball(0), 0xb5423d, [.42, .16, .2], [.26, .16, .24]], [ball(0), 0x7c1a1e, [-.36, .16, -.28], [.28, .15, .26]],
+  [tube(.75, 1, 6), 0xd8cba6, [0, .3, 0], [.24, .6, .24]], [ball(0), 0x9a4a3c, [0, .6, 0], [.17, .08, .17]],
+]);
+/** What spills out of a torso. */
+export const gutsModel = () => build([[0, .2, .1, 0], [.3, .12, -.2, 1.2], [-.28, .25, 0, 2.2], [.05, .55, .1, .6], [-.1, .85, -.05, 1.7]].map(([x, y, z, t], i) =>
+  [new THREE.TorusGeometry(.27, .1, 5, 8, 4.6), i % 2 ? 0xa8625c : 0x8c3f42, [x, y, z], [1, 1, 1], [t, t * 1.7, t * .6]]));
 
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = V(), _p = V(), _x = V(), _y = V(), _z = V();
 const _sh = V(), _el = V(), _d = V(), _h = V(), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);

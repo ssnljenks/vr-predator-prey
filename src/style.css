@@ -21,7 +21,12 @@ body:not([data-mode=menu]) #menu, body:not([data-mode=flat]) :is(#hud, #message,
 #message { position: fixed; top: 12%; left: 0; right: 0; padding: 0 16px; text-align: center; white-space: pre-line; font-size: clamp(20px, 3.6vw, 34px); line-height: 1.15; font-weight: 700; text-shadow: 0 2px 10px #000, 0 0 3px #000; pointer-events: none; }
 #message::first-line { color: #f0b93c; }
 fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-legend { float: left; padding: 0; margin-right: 6px; font-weight: 700; }
+#rip { position: fixed; right: 20px; bottom: 150px; display: none; grid-template-columns: 1fr 1fr; gap: 8px; }
+#rip button { min-width: 84px; padding: 13px 10px; font-size: 16px; background: #5d1518; touch-action: none; }
+#rip button:disabled { background: #2c3a40cc; color: #aab0ae; }
+body[data-mode=flat][data-rip=on] #rip { display: grid; }
+@media (pointer: fine) { #rip { bottom: 24px; } }
+legend { float: left; min-width: 58px; padding: 0; margin-right: 6px; font-weight: 700; }
 label { cursor: pointer; }
 label input { position: absolute; opacity: 0; }
 label span { display: block; padding: 10px 16px; border-radius: 6px; background: #2c3a40; font-weight: 700; }

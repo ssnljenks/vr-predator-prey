@@ -10,9 +10,9 @@ const _w = V(), _z = V(), _e = new THREE.Euler();
  */
 export class FlatControls {
   constructor(canvas, loco, sfx) {
-    Object.assign(this, { loco, sfx, active: false, yaw: 0, pitch: 0, keys: {}, stick: { x: 0, y: 0 }, jump: false, ability: false, burst: 0, free: 0, clinging: false });
+    Object.assign(this, { loco, sfx, active: false, yaw: 0, pitch: 0, keys: {}, stick: { x: 0, y: 0 }, jump: false, ability: false, rip: null, burst: 0, free: 0, clinging: false });
     const ptr = new Map(), k = this.keys;
-    addEventListener('keydown', e => { if (!this.active) return; if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.jump = true; } if (e.code === 'KeyE' && !e.repeat) this.ability = true; k[e.code] = true; });
+    addEventListener('keydown', e => { if (!this.active) return; if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) this.jump = true; } if (e.code === 'KeyE' && !e.repeat) this.ability = true; if (!e.repeat) this.rip = { KeyF: 'grab', Digit1: 'leg', Digit2: 'head', Digit3: 'split' }[e.code] || this.rip; k[e.code] = true; });
     addEventListener('keyup', e => { k[e.code] = false; });
     addEventListener('blur', () => { for (const c in k) k[c] = false; });
     canvas.addEventListener('pointerdown', e => {

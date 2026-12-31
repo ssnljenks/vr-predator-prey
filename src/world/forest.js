@@ -170,7 +170,7 @@ export function buildForest() {
   }
   for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; w.rock([Math.sin(a) * .52, .06, L + 2.6 + Math.cos(a) * .52], [.2, .15, .17], r, m('rock'), 12); }
   w.capsule([-.36, .07, L + 2.5], [.36, .13, L + 2.72], .07, m('bark', { sawn: true })); w.capsule([.12, .1, L + 2.95], [-.1, .2, L + 2.28], .065, m('bark', { sawn: true })); w.capsule([-.26, .1, L + 2.86], [.22, .22, L + 2.4], .055, m('bark', { sawn: true }));
-  const pads = [['mouse', -2.1, -1.9, 'MOUSE'], ['random', -.7, -2.5, 'RANDOM'], ['wolf', .7, -2.5, 'WOLF'], ['yard', 2.1, -1.9, 'PRACTICE']].map(([id, x, z, label]) => {
+  const pads = [['mouse', -2.1, -1.9, 'MOUSE'], ['random', -.7, -2.5, 'RANDOM'], ['wolf', .7, -2.5, 'WOLF'], ['yard', 2.1, -1.9, 'PRACTICE'], ['gore', 3.3, -.8, 'GORE']].map(([id, x, z, label]) => {
     w.capsule([x, -.1, L + z], [x, .4, L + z], .12, m('bark', { sawn: true })); return { id, label, pos: [x, .62, L + z] };
   });
 
