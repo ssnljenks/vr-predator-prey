@@ -6,6 +6,8 @@ import { wakeSound, sfx, soundAt, listenFrom } from './core/sound.js';
 import { Effects } from './core/fx.js';
 import { buildTestYard } from './world/testYard.js';
 import { buildForest } from './world/forest.js';
+import { thinPlants } from './world/plants.js';
+import { texturesReady } from './world/materials.js';
 import { renderWorld, Markers } from './world/renderWorld.js';
 import { Locomotion } from './player/locomotion.js';
 import { XRInput } from './player/xrInput.js';
@@ -95,7 +97,7 @@ function chooseRole(role) {
 }
 
 function startRound(role) {
-  useMap('forest'); round = new Round(map, { role: chooseRole(role), onEvent: onRound }); me = round.human; me.grips = body.grips;
+  useMap('forest'); stats.lowest = 0; round = new Round(map, { role: chooseRole(role), onEvent: onRound }); me = round.human; me.grips = body.grips;
   loco.become(animal()); loco.placeAt(me.head.x, 0, me.head.z, me.yaw); flat.yaw = me.yaw; flat.pitch = 0; cool = 0;
   stage.mood(me === round.predator ? 'predator' : 'prey'); setState('play');
   hud.say(me === round.predator ? 'YOU ARE THE WOLF\nCatch all 9' : 'YOU ARE A MOUSE\nHide. Survive 3 minutes', 4);
@@ -200,7 +202,7 @@ function stepFlat(dt) {
 const clock = t => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60).padStart(2, '0')}`;
 function status() {
   if (state === 'yard') return `${stats.fps} fps\nSpeed ${stats.speed.toFixed(1)}\nGravity ${+TUNE.move.gravity.toFixed(2)}\nRings ${map.rings.count}/${map.rings.list.length}`;
-  if (state === 'lobby') return `${stats.fps} fps\nTouch a post`;
+  if (state === 'lobby') return `${stats.fps} fps${stats.detail ? `, detail -${stats.detail}` : ''}\n${stats.lowest ? `Lowest last round ${stats.lowest}\n` : ''}Touch a post`;
   if (!round) return '';
   const time = round.grace > 0 ? `Wolf in ${Math.ceil(round.grace)}` : clock(round.left), a = animal().ability.name;
   return `${time}\n${round.preyLeft} prey left\n${!me.alive ? 'Ghost' : cool > 0 ? `${a} in ${Math.ceil(cool)}` : `${a} ready`}`;
@@ -221,12 +223,20 @@ function drawAnimals(t, dt) {
   for (const p of Object.values(pools)) p.flush();
 }
 
-const stats = { fps: 0, frames: 0, time: 0, speed: 0 };
+const stats = { fps: 0, frames: 0, time: 0, speed: 0, detail: 0, slow: 0, lowest: 0 };
+/** If the headset can't keep up for a few seconds, blur the edges of view more, then thin the grass, then drop the small plants. */
+function keepSmooth() {
+  if (!renderer.xr.isPresenting || document.hidden || warmup > 0) return;
+  if (state === 'play') stats.lowest = Math.min(stats.lowest || 999, stats.fps);
+  stats.slow = stats.fps < TUNE.xr.frameRate * TUNE.xr.slow ? stats.slow + .5 : 0;
+  if (stats.slow >= TUNE.xr.slowFor && stats.detail < 3) { stats.slow = 0; setDetail(stats.detail + 1); }
+}
+function setDetail(level) { stats.detail = level; renderer.xr.setFoveation(level ? 1 : TUNE.xr.foveation); for (const m of Object.values(maps)) thinPlants(m.group, level); }
 let prev = 0;
 renderer.setAnimationLoop(now => {
   const real = (now - prev) / 1000, dt = clamp(real, .001, .033), t = now / 1000; prev = now;
   stats.frames++; stats.time += real;
-  if (stats.time >= .5) { stats.fps = Math.round(stats.frames / stats.time); stats.frames = stats.time = 0; }
+  if (stats.time >= .5) { stats.fps = Math.round(stats.frames / stats.time); stats.frames = stats.time = 0; keepSmooth(); }
   if (renderer.xr.isPresenting) { if (mode === 'vr') stepVR(dt); }
   else if (mode === 'flat') { stepFlat(dt); if (mode === 'flat') hud.screen(status(), state); }
   if (mode === 'menu') {
@@ -267,12 +277,16 @@ $('vr').onclick = async () => {
 };
 addEventListener('resize', stage.resize);
 
+let ready = false;
 const checkVR = async () => {
   let ok = false; try { ok = await navigator.xr?.isSessionSupported('immersive-vr'); } catch { /* treated as no */ }
-  $('vr').disabled = !ok; $('vr').textContent = ok ? 'Enter VR' : 'No VR headset found';
+  $('vr').disabled = !ok || !ready; $('vr').textContent = !ok ? 'No VR headset found' : ready ? 'Enter VR' : 'Loading the forest';
+  for (const id of ['flat', 'yard']) $(id).disabled = !ready;
 };
 checkVR(); navigator.xr?.addEventListener?.('devicechange', checkVR);
 openMenu();
+// Wait for the pictures, but never keep anyone out because one was slow.
+Promise.race([texturesReady(), new Promise(r => setTimeout(r, 20000))]).then(() => { ready = true; stage.refresh(); checkVR(); }); texturesReady().then(stage.refresh);
 
 // For tests and for poking at things in the browser console.
-window.game = { loadModel, tuner, fx, stage, loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };
+window.game = { setDetail, ready: () => ready, loadModel, tuner, fx, stage, loco, flat, stats, pools, TUNE, renderer, startRound, goLobby, goYard, useAbility, get map() { return map; }, get round() { return round; }, get me() { return me; }, get mode() { return mode; }, get state() { return state; } };

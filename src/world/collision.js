@@ -12,13 +12,20 @@ export function solidDist(s, p) {
   if (s.type === 'sphere') return p.distanceTo(s.pos) - s.r;
   if (s.type === 'capsule') {
     const t = clamp(_ab.copy(p).sub(s.a).dot(s.axis) / s.len, 0, 1);
-    return _ab.copy(s.a).addScaledVector(s.axis, t * s.len).distanceTo(p) - s.r;
+    return _ab.copy(s.a).addScaledVector(s.axis, t * s.len).distanceTo(p) - s.r - (s.tip - s.r) * t;
   }
+  if (s.type === 'convex') { let m = -Infinity; for (const f of s.planes) { const d = f.n.dot(p) - f.d; if (d > m) m = d; } return m; }
   _p.copy(p).sub(s.pos);
   if (s.inv) _p.applyQuaternion(s.inv);
   const x = Math.abs(_p.x) - s.half.x, y = Math.abs(_p.y) - s.half.y, z = Math.abs(_p.z) - s.half.z;
   const m = Math.max(x, y, z);
   return m <= 0 ? m : Math.hypot(Math.max(x, 0), Math.max(y, 0), Math.max(z, 0));
+}
+
+/** The point on a convex solid's surface straight out from its middle. */
+export function onConvex(s, dir, out) {
+  let t = Infinity; for (const f of s.planes) { const c = f.n.dot(dir); if (c > 1e-6) t = Math.min(t, (f.d - f.n.dot(s.pos)) / c); }
+  return out.copy(s.pos).addScaledVector(dir, t);
 }
 
 /**
@@ -53,10 +60,34 @@ export class World {
     return this._add(s, opts, b.min, b.max);
   }
 
+  /** `tip` in the options is the radius at the far end, for things that get thinner. */
   capsule(a, b, r, opts = {}) {
-    const s = { type: 'capsule', a: V(...a), b: V(...b), r };
+    const s = { type: 'capsule', a: V(...a), b: V(...b), r, tip: r };
     s.axis = s.b.clone().sub(s.a); s.len = s.axis.length(); s.axis.normalize();
     return this._add(s, opts, s.a.clone().min(s.b).subScalar(r), s.a.clone().max(s.b).addScalar(r));
+  }
+
+  /** Any solid with flat faces and no dents. A face is a direction `n` and how far out it is, `d`. */
+  convex(pos, planes, min, max, opts = {}) { return this._add({ type: 'convex', pos: V(...pos), planes }, opts, V(...min), V(...max)); }
+
+  /** A craggy boulder about `size` from its middle to its edge, cut by random flat faces. */
+  rock(pos, size, rand, opts = {}, cuts = 17) {
+    const at = V(...pos), planes = [];
+    for (let i = 0; i < cuts; i++) {
+      const y = 1 - (i + .5) / cuts * 2, a = i * 2.39996 + rand(-.25, .25), c = Math.sqrt(1 - y * y), n = V(Math.cos(a) * c / size[0], y / size[1], Math.sin(a) * c / size[2]), k = 1 / n.length();
+      n.multiplyScalar(k); planes.push({ n, d: rand(.76, 1) * k + n.dot(at) });
+    }
+    const s = { planes, pos: at }, lo = at.clone(), hi = at.clone(), p = V();
+    for (let i = 0; i < 300; i++) { const y = 1 - (i + .5) / 150, a = i * 2.39996, c = Math.sqrt(1 - y * y); onConvex(s, V(Math.cos(a) * c, y, Math.sin(a) * c), p); lo.min(p); hi.max(p); }
+    return this.convex(pos, planes, lo.subScalar(.2).toArray(), hi.addScalar(.2).toArray(), opts);
+  }
+
+  /** A flat board of any outward-curving outline, standing across x. `outline` is [z, y] points, anticlockwise from +x. */
+  board(x, thick, outline, opts = {}) {
+    const planes = [-1, 1].map(s => ({ n: V(s, 0, 0), d: s * x + thick / 2 })), mid = outline.reduce((m, [z, y]) => [m[0] + z / outline.length, m[1] + y / outline.length], [0, 0]);
+    outline.forEach(([z, y], i) => { const [z2, y2] = outline[(i + 1) % outline.length], n = V(0, z2 - z, -(y2 - y)).normalize(); if (n.y * (y - mid[1]) + n.z * (z - mid[0]) < 0) n.negate(); planes.push({ n, d: n.y * y + n.z * z }); });
+    const zs = outline.map(p => p[0]), ys = outline.map(p => p[1]);
+    return this.convex([x, mid[1], mid[0]], planes, [x - thick, Math.min(...ys), Math.min(...zs)], [x + thick, Math.max(...ys), Math.max(...zs)], { outline, thick, ...opts });
   }
 
   sphere(pos, r, opts = {}) {

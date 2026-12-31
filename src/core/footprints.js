@@ -46,7 +46,7 @@ export class Footprints {
     for (const p of tracks.list) {
       if (p.id < this.drawn) continue; const i = p.id % n, w = p.back ? T.back : T.front;
       _x.crossVectors(p.dir, p.normal).normalize().multiplyScalar(-p.side * w); _z.copy(p.dir).multiplyScalar(-w);
-      _m.makeBasis(_x, p.normal, _z).setPosition(p.pos.x + p.normal.x * .006, p.pos.y + p.normal.y * .006, p.pos.z + p.normal.z * .006);
+      _m.makeBasis(_x, p.normal, _z).setPosition(p.pos.x + p.normal.x * .011, p.pos.y + p.normal.y * .011, p.pos.z + p.normal.z * .011);
       this.mesh.setMatrixAt(i, _m); this.info.setXY(i, p.t, p.back ? 1 : 0);
     }
     this.drawn = tracks.next; this.mesh.instanceMatrix.needsUpdate = this.info.needsUpdate = true;

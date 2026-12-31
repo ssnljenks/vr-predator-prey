@@ -80,6 +80,6 @@ export const TUNE = {
     wolf: { walk: 2.2, chase: 3.9, climb: 1.7, sight: 15, close: 3, hear: 3.2, smell: 2.5, forget: 4,
       reach: 1.2, eatTime: 2.4, lungeAt: 4.6, lungeWindup: 0.35, lungeTime: 0.45, lungeSpeed: 9.5, giveUp: 3 },
   },
-  xr: { frameRate: 72, foveation: 0.5 },
+  xr: { frameRate: 72, foveation: 0.5, slow: 0.9, slowFor: 3 },     // below 90% of the frame rate for 3 seconds, drop some detail,
   sound: { volume: 0.8 },
 };
