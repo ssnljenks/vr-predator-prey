@@ -12,8 +12,8 @@ float gridLine(vec3 p,vec3 n){vec3 d=max(fwidth(p),vec3(1e-4)),g=(.5-abs(fract(p
   l*=vec3(lessThan(abs(n),vec3(.6)));return max(l.x,max(l.y,l.z));}
 `;
 
-function surface(color, { grid = 0, line = .3, scale = [2, 2, 2], rough = .35, emissive = 0 } = {}) {
-  const m = new THREE.MeshLambertMaterial({ color, emissive });
+function surface(color, { grid = 0, line = .3, scale = [2, 2, 2], rough = .35, emissive = 0, flat = true } = {}) {
+  const m = new THREE.MeshLambertMaterial({ color, emissive, flatShading: flat });
   const f = v => v.toFixed(3);
   m.onBeforeCompile = s => {
     s.vertexShader = 'varying vec3 vWP;\n' + s.vertexShader.replace('#include <project_vertex>',
@@ -28,17 +28,27 @@ function surface(color, { grid = 0, line = .3, scale = [2, 2, 2], rough = .35, e
   return m;
 }
 
+/* Muted and matte on purpose. The mood comes from the lighting in stage.js. */
 export const makeMaterials = () => ({
-  ground: surface(0x6d7a4c, { grid: 1, line: .22, scale: [1.3, 1, 1.3], rough: .4 }),
-  wall: surface(0x8d9190, { grid: 1, scale: [1, 1, 1], rough: .2 }),
-  stone: surface(0x9a8f80, { grid: 1, line: .25, scale: [1.6, 2.6, 1.6], rough: .35 }),
-  rock: surface(0x868a88, { scale: [2.2, 2.2, 2.2], rough: .5 }),
-  crate: surface(0xa8764a, { grid: .5, line: .35, scale: [1, 8, 1], rough: .25 }),
-  wood: surface(0x8f6a47, { grid: .3, line: .4, scale: [9, 9, 1.2], rough: .3 }),
-  bark: surface(0x6e4f38, { scale: [14, 2.4, 14], rough: .6 }),
-  vine: surface(0x5f9a3c, { scale: [10, 10, 10], rough: .3 }),
-  metal: surface(0x5d7f94, { scale: [3, 3, 3], rough: .15 }),
-  hold: surface(0xf2b52c, { scale: [8, 8, 8], rough: .12, emissive: 0x2a1c02 }),
-  leaves: surface(0x4f7d35, { scale: [5, 5, 5], rough: .7 }),
-  paint: new THREE.MeshBasicMaterial({ color: 0xe9e4d4 }),
+  ground: surface(0x4d5139, { scale: [.9, 1, .9], rough: .55, flat: false }),
+  yard: surface(0x5f6648, { grid: 1, line: .22, scale: [1.3, 1, 1.3], rough: .4, flat: false }),
+  wall: surface(0x787c7a, { grid: 1, scale: [1, 1, 1], rough: .2 }),
+  stone: surface(0x827869, { grid: 1, line: .25, scale: [1.6, 2.6, 1.6], rough: .3 }),
+  rock: surface(0x676c6b, { scale: [1.2, 1.2, 1.2], rough: .3 }),
+  cliff: surface(0x4c5150, { scale: [.5, .9, .5], rough: .6 }),
+  crate: surface(0x7d5b3c, { grid: .5, line: .35, scale: [1, 8, 1], rough: .2 }),
+  wood: surface(0x7b5e42, { grid: .3, line: .4, scale: [6, 6, 1.2], rough: .25 }),
+  planks: surface(0x5f5346, { grid: .36, line: .45, scale: [1.4, 5, 1.4], rough: .35 }),
+  timber: surface(0x5a4836, { scale: [4, 4, 4], rough: .3 }),
+  roof: surface(0x3d3a3b, { grid: .5, line: .4, scale: [2, 2, 2], rough: .35 }),
+  cloth: surface(0x54534a, { scale: [3, 3, 3], rough: .3 }),
+  bark: surface(0x53423a, { scale: [8, 1.6, 8], rough: .4 }),
+  vine: surface(0x557a3c, { scale: [6, 6, 6], rough: .2 }),
+  metal: surface(0x4d6472, { scale: [2, 2, 2], rough: .15 }),
+  hold: surface(0xc9952c, { scale: [8, 8, 8], rough: .1, emissive: 0x1c1202 }),
+  leaves: surface(0x33472f, { scale: [2, 2, 2], rough: .35 }),
+  needles: surface(0x26392f, { scale: [1.5, 1.5, 1.5], rough: .35 }),
+  stain: surface(0x33100f, { scale: [5, 5, 5], rough: .5 }),
+  scratch: surface(0x1c1613, { scale: [1, 1, 1], rough: .1 }),
+  paint: new THREE.MeshBasicMaterial({ color: 0xb8b3a4 }),
 });

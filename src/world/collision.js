@@ -5,7 +5,7 @@ const CELL = 3;      // size of a lookup square
 const MARGIN = 1;    // solids are found from this far outside their own bounds
 const FAR = MARGIN;  // distances are exact below this and never reported above it
 
-const _p = V(), _q = V(), _ab = V();
+const _p = V(), _q = V(), _ab = V(), _l = V();
 
 /** Signed distance from a point to one solid: negative means inside. */
 export function solidDist(s, p) {
@@ -86,5 +86,12 @@ export class World {
     let best = null, d = range;
     for (const s of this._near(p) || []) { if (!s.climb) continue; const e = solidDist(s, p); if (e < d) { d = e; best = s; } }
     return best;
+  }
+
+  /** True if nothing solid is on the straight line between two points. */
+  clear(a, b) {
+    const len = a.distanceTo(b);
+    for (let t = 0; t < len;) { const d = this.dist(_l.lerpVectors(a, b, t / len)); if (d < .01) return false; t += Math.max(d, .04); }
+    return true;
   }
 }

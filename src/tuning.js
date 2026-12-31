@@ -1,5 +1,6 @@
 /* Every gameplay number lives here. Distances are metres, times are seconds. */
 export const TUNE = {
+  gore: 1,                  // 0 = off, 1 = normal, 2 = extreme
   move: {
     gravity: 9,
     launch: 1.2,            // boost on the speed you had when you let go
@@ -32,7 +33,34 @@ export const TUNE = {
     release: 0.15, releaseMs: 15,
   },
   flat: {                   // on-screen preview only
-    speed: 4.4, slow: 0.4, jump: 5.4, climbSpeed: 2.4, climbRange: 0.5, letGoTime: 0.35,
+    slow: 0.4, climbSpeed: 2.4, climbRange: 0.5, letGoTime: 0.35, catchRange: 1.15,
+  },
+  round: {
+    prey: 9,
+    time: 180,
+    headStart: 6,           // the predator can't catch anyone until this is up
+    revealEvery: 60, revealTime: 3,
+    howlLead: 2.6,          // the howl starts this long before the reveal
+    endPause: 6,            // time to read the result before the lobby
+    pityPower: 2,           // how sharply your chance of being predator climbs
+  },
+  ghost: { speed: 7 },
+  scent: { every: 0.5, lasts: 12 },
+  animals: {
+    // scale: size next to a person. power: launch strength. topSpeed: cap on launches.
+    // noise: how far your footfalls carry. flat: speeds for the on-screen preview.
+    mouse: { name: 'Mouse', side: 'prey', scale: 0.5, power: 2.6, topSpeed: 6.5, noise: 0.45, bodyRadius: 0.2,
+      ability: { name: 'Dash', cooldown: 6, forward: 7.5, up: 1.6 },
+      flat: { speed: 4.2, jump: 4.6 }, nav: { radius: 0.36, heights: [0.18, 0.34] } },
+    wolf: { name: 'Wolf', side: 'predator', scale: 1.15, power: 1.2, topSpeed: 9.5, noise: 1, bodyRadius: 0.4,
+      ability: { name: 'Lunge', cooldown: 7, forward: 9.5, up: 2.6 },
+      flat: { speed: 5, jump: 5.4 }, nav: { radius: 0.42, heights: [0.32, 0.75] } },
+  },
+  catch: { hand: 0.17 },    // how close a paw must get to a body, on top of the body's own size
+  bots: {
+    mouse: { walk: 1.5, fresh: 3.9, tired: 3, tireTime: 12, sight: 14, dash: 1.9, dashTime: 0.45, dashAt: 3.2, tunnelTime: 7 },
+    wolf: { walk: 2.2, chase: 3.9, climb: 1.7, sight: 15, close: 3, hear: 3.2, smell: 2.5, forget: 4,
+      reach: 1.2, eatTime: 2.4, lungeAt: 4.6, lungeWindup: 0.35, lungeTime: 0.45, lungeSpeed: 9.5, giveUp: 3 },
   },
   xr: { frameRate: 72, foveation: 0.5 },
   sound: { volume: 0.8 },

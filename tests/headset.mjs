@@ -1,5 +1,5 @@
 /* Plays the built game in the IWER headset emulator and checks it end to end.
-   Run with `npm run test:vr`, or `node tests/headset.mjs vr|screen` for one part of an
+   Run with `npm run test:vr`, or `node tests/headset.mjs yard|feral|screen` for one part of an
    already built game. Screenshots land in tests/shots/. */
 import { chromium, devices } from 'playwright';
 import { preview } from 'vite';
@@ -15,8 +15,8 @@ let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== '' ? `  (${detail})` : ''}`); };
 const watch = page => { const errors = []; page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); }); return errors; };
 
-/* ---------- In the headset ---------- */
-if (part !== 'screen') {
+/** Opens the game in an emulated Quest 3, in the camp, with helpers for moving the arms. */
+async function enterVR() {
   const page = await browser.newPage({ viewport: { width: 1000, height: 560 } }), errors = watch(page);
   await page.addInitScript({ path: `${root}node_modules/iwer/build/iwer.js` });
   await page.addInitScript(() => {
@@ -43,15 +43,20 @@ if (part !== 'screen') {
   });
   await page.goto(url);
   await page.waitForFunction(() => !document.getElementById('vr').disabled);
-  await page.screenshot({ path: `${shots}1-menu.png` });
   await page.click('#vr');
-  await page.waitForFunction(() => game.mode === 'vr' && game.loco.grounded);
+  await page.waitForFunction(() => game.state === 'lobby' && game.loco.grounded);
   await page.evaluate(() => { for (const s of game.renderer.xr.getSession().inputSources) { const a = s.gamepad.hapticActuators[0], p = a.pulse.bind(a); a.pulse = (v, ms) => { pulses.push([s.handedness, v]); return p(v, ms); }; } });
   await page.evaluate(() => drive(1));
+  return { page, errors, where: () => page.evaluate(() => where()), shot: async n => { await page.waitForTimeout(150); await page.screenshot({ path: `${shots}${n}.png` }); } };
+}
+
+/* ---------- Arm movement, in the practice yard ---------- */
+if (part === 'all' || part === 'yard') {
+  const { page, errors, shot } = await enterVR();
+  await page.evaluate(async () => { game.goYard(); await drive(1); });
   let w = await page.evaluate(() => where());
   check('VR session starts and you stand on the ground', w.head[1] > .5 && w.head[1] < .75, `head at ${w.head[1].toFixed(2)} m`);
-  const shot = async (n) => { await page.waitForTimeout(150); await page.screenshot({ path: `${shots}${n}.png` }); };
-  await shot('2-vr-start');
+  await shot('yard-start');
 
   await page.evaluate(() => { const C = device.controllers; return drive(4, (k, t) => [C.left, C.right].forEach((c, i) => { const a = t * 1.8 * Math.PI * 2; c.position.set(i ? .25 : -.25, 1.6 - .52 - .16 * Math.sin(a), -.1 - .38 * Math.cos(a)); })); });
   w = await page.evaluate(() => where());
@@ -73,7 +78,7 @@ if (part !== 'screen') {
   });
   w = await page.evaluate(() => where());
   check('Climbs a tree hand over hand with grip', w.head[1] > y0 + 1.5 && w.hold.some(Boolean), `up ${(w.head[1] - y0).toFixed(1)} m`);
-  await shot('3-vr-climbing');
+  await shot('yard-climbing');
 
   const hung = w.head[1];
   await page.evaluate(async () => { device.controllers.right.updateAxes('thumbstick', 1, 0); await drive(.15); device.controllers.right.updateAxes('thumbstick', 0, 0); await drive(.3); });
@@ -86,12 +91,12 @@ if (part !== 'screen') {
   await page.evaluate(async () => { look(0); await teleport(0, 0, 6.2, Math.PI); for (let i = 0; i < 4; i++) { await arms([-.2, 0, -.75], [.2, 0, -.75], .1); await arms([-.2, .1, -.2], [.2, .1, -.2], .1); } await arms([-.2, .05, -.7], [.2, .05, -.7], .15); });
   const hz = await page.evaluate(() => [game.loco.head.z, ...game.loco.hands.map(h => h.pos.z)]);
   check('Hands stop at a 4 cm panel', hz.every(z => z < 6.99), hz.map(z => z.toFixed(2)).join(', '));
-  await shot('4-vr-panel');
+  await shot('yard-panel');
 
   await page.evaluate(async () => { await teleport(13, 4, -8.2); look(.1); await arms([-.3, .2, -.45], [.3, .2, -.45], .2); await drive(.3); });
-  await shot('5-vr-deck');
+  await shot('yard-deck');
   await page.evaluate(async () => { await teleport(-7.6, 0, -8, Math.PI / 2); look(.4); await arms([-.25, .15, -.4], [.25, .1, -.45], .2); await drive(.3); });
-  await shot('6-vr-wall');
+  await shot('yard-wall');
 
   await page.evaluate(async () => { device.controllers.right.updateButtonValue('a-button', 1); await drive(.15); device.controllers.right.updateButtonValue('a-button', 0); await drive(.4); look(0); });
   w = await page.evaluate(() => where());
@@ -103,17 +108,69 @@ if (part !== 'screen') {
   await page.evaluate(() => game.renderer.xr.getSession().end());
   await page.waitForFunction(() => game.mode === 'menu');
   check('Leaving VR returns to the menu', await page.isVisible('#vr'));
-  await page.click('#vr'); await page.waitForFunction(() => game.mode === 'vr' && game.loco.grounded);
+  await page.click('#vr'); await page.waitForFunction(() => game.state === 'lobby' && game.loco.grounded);
   check('VR can be entered again', true);
   check('No errors in VR', !errors.length, errors.join(' | '));
   await page.close();
 }
 
+/* ---------- A FERAL round in the headset ---------- */
+if (part === 'all' || part === 'feral') {
+  const { page, errors, where, shot } = await enterVR();
+  await page.evaluate(() => drive(1.4)); await shot('feral-1-camp');
+  const press = async id => { await page.evaluate(async id => { const p = game.map.pads.find(p => p.id === id).at; await teleport(p.x, 0, p.z + .75); await arms(null, [0, .02, -.72], .25); await drive(.2); }, id); await page.waitForTimeout(100); };
+
+  await press('mouse');
+  let r = await page.evaluate(() => ({ state: game.state, me: game.me?.species, scale: game.loco.scale, prey: game.round?.preyLeft, left: game.round?.left }));
+  check('Touching the MOUSE post starts a round as a mouse', r.state === 'play' && r.me === 'mouse' && r.scale === .5 && r.prey === 9 && r.left > 175, JSON.stringify(r));
+  await page.evaluate(async () => { game.round.grace = 99; await teleport(4, 0, 12, .3); await arms([-.2, -.42, -.4], [.2, -.42, -.4], .2); await drive(.4); }); await shot('feral-2-mouse');
+  const cost = async () => page.evaluate(() => [game.stats.calls, game.stats.triangles]);
+  let most = await cost();
+
+  // Crawl through a tunnel with the arms, at mouse size.
+  await page.evaluate(async () => { await teleport(-23.9, 0, -14.75, -Math.PI / 2); const C = device.controllers; await drive(5, (k, t) => [C.left, C.right].forEach((c, i) => { const a = t * 1.8 * Math.PI * 2; c.position.set(i ? .25 : -.25, 1.6 - .52 - .16 * Math.sin(a), -.1 - .38 * Math.cos(a)); })); });
+  let w = await where(); check('A mouse can run through a tunnel', w.head[0] > -18 && w.head[1] < .7, `${(w.head[0] + 23.9).toFixed(1)} m along it`); await shot('feral-3-tunnel');
+
+  const dash = await page.evaluate(async () => { await teleport(0, 0, 20, 0); const z = game.loco.head.z; device.controllers.right.updateButtonValue('trigger', 1); await drive(.12); device.controllers.right.updateButtonValue('trigger', 0); await drive(.5); const d = z - game.loco.head.z; device.controllers.right.updateButtonValue('trigger', 1); await drive(.1); device.controllers.right.updateButtonValue('trigger', 0); const v = Math.hypot(game.loco.vel.x, game.loco.vel.z); return [d, v]; });
+  check('Trigger dashes, then has to recharge', dash[0] > 1.2 && dash[1] < 7, `${dash[0].toFixed(1)} m`);
+
+  const seen = await page.evaluate(async () => {
+    const r = game.round, out = []; r.grace = 0; r.left = 180 - 56.9; r.predator.head.set(24, .6, -25); await teleport(-20, 4, 20); r.bots[0].busy = 99;
+    await drive(1.2); out.push(r.howled, r.revealing); await drive(2.4); out.push(r.revealing, game.pools.mouse.ghost.visible); return out;
+  });
+  check('Howl first, then everyone shows through walls', seen.join() === 'true,false,true,true', seen.join()); await shot('feral-4-reveal');
+
+  // Stand a wolf in front of the player and let it do its job.
+  await page.evaluate(async () => { await teleport(0, 0, 17.5, 0); const b = game.round.bots[0]; b.feet.set(0, 0, 14.2); b.busy = .7; b.p.yaw = Math.PI; await drive(.45); }); await shot('feral-5-wolf');
+  await page.evaluate(() => drive(4)); const g = await page.evaluate(() => ({ alive: game.me.alive, state: game.state }));
+  check('The wolf catches you and the round goes on', !g.alive && g.state === 'play');
+  const flew = await page.evaluate(async () => { const a = game.loco.head.clone(); look(.5); device.controllers.left.updateAxes('thumbstick', 0, -1); await drive(1.2); device.controllers.left.updateAxes('thumbstick', 0, 0); await drive(.1); return [game.loco.head.y - a.y, game.loco.head.distanceTo(a)]; });
+  check('As a ghost, the left stick flies where you look', flew[0] > 1.5 && flew[1] > 4, `${flew[1].toFixed(1)} m, ${flew[0].toFixed(1)} m of it up`);
+  await page.evaluate(() => { look(-.5); return drive(.2); }); await shot('feral-6-ghost'); most = (await cost()).map((v, i) => Math.max(v, most[i]));
+
+  await page.evaluate(async () => { look(0); game.round.left = .2; await drive(1); }); check('Time running out ends the round', await page.evaluate(() => game.state === 'over' && game.round.over === 'prey' && document.getElementById('message').textContent.includes('NOT YOU'))); await shot('feral-7-result');
+  await page.waitForFunction(() => game.state === 'lobby', null, { timeout: 40000 }); check('Then you are back at camp', true);
+
+  await page.evaluate(() => drive(1.4)); await press('wolf');
+  check('Touching the WOLF post makes you the wolf', await page.evaluate(() => game.state === 'play' && game.me.species === 'wolf' && game.loco.scale === 1.15));
+  await page.evaluate(async () => { const r = game.round; r.grace = 0; await teleport(0, 0, 17, 0); r.bots.slice(0, 4).forEach((b, i) => { b.update = () => { b.speed = 0; b.settle(.01); }; b.feet.set(-1 + i * .8, 0, 15.4 - i * .3); b.p.yaw = Math.PI; }); await drive(.5); await arms([-.3, -.25, -.5], [.3, -.25, -.5], .2); }); await shot('feral-8-wolf');
+  const caught = await page.evaluate(async () => {
+    const r = game.round, q = r.bots[1].p, l = game.loco; await teleport(q.head.x, 0, q.head.z + .95, 0); const near = q.alive;
+    const local = q.head.clone().sub(l.head).divideScalar(l.scale); await arms([local.x, local.y, local.z], null, .25); await drive(.2); return [near, q.alive, r.preyLeft];
+  });
+  check('The wolf catches a mouse by touching it with a paw', caught[0] && !caught[1], `${caught[2]} left`);
+  check('The wolf can see scent trails', await page.evaluate(() => game.round.scent.length > 5));
+  most = (await cost()).map((v, i) => Math.max(v, most[i])); console.log(`INFO  Forest, both eyes: ${most[0]} draw calls, ${most[1]} triangles`);
+  await page.evaluate(async () => { game.round.prey.forEach(p => game.round.capture(p)); await drive(.4); });
+  check('Catching everyone wins', await page.evaluate(() => game.round.over === 'predator')); await shot('feral-9-win');
+  check('No errors in the round', !errors.length, errors.join(' | ')); await page.close();
+}
+
 /* ---------- Desktop preview ---------- */
-if (part !== 'vr') {
+if (part === 'all' || part === 'screen') {
   const page = await browser.newPage({ viewport: { width: 1100, height: 640 } }), errors = watch(page);
   await page.goto(url); await page.waitForFunction(() => document.getElementById('vr').textContent.startsWith('No VR'));
-  await page.click('#flat'); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}7-desktop.png` });
+  await page.screenshot({ path: `${shots}screen-menu.png` }); await page.click('#yard'); await page.waitForTimeout(500);
   await page.keyboard.down('KeyW'); await page.waitForFunction(() => game.loco.head.z < -3, null, { timeout: 20000 }).catch(() => {}); await page.keyboard.up('KeyW');
   check('Keyboard walks', await page.evaluate(() => game.loco.head.z < -3));
   await page.evaluate(() => { game.loco.placeAt(7, 0, -4); });
@@ -122,24 +179,36 @@ if (part !== 'vr') {
   const before = await page.evaluate(() => game.loco.head.y); await page.waitForTimeout(500);
   check('Stays put on the tree when you stop', Math.abs(await page.evaluate(() => game.loco.head.y) - before) < .1);
   await page.mouse.move(500, 300); await page.mouse.down(); await page.mouse.move(900, 330, { steps: 4 }); await page.mouse.up();
-  check('Dragging looks around', await page.evaluate(() => Math.abs(game.flat.yaw) > 1)); await page.screenshot({ path: `${shots}8-desktop-tree.png` });
+  check('Dragging looks around', await page.evaluate(() => Math.abs(game.flat.yaw) > 1)); await page.screenshot({ path: `${shots}screen-tree.png` });
   await page.click('#back'); check('Menu button works', await page.isVisible('#menu'));
+  await page.check('input[value=mouse]', { force: true }); await page.click('#flat'); await page.waitForTimeout(700);
+  check('Mouse round starts on screen', await page.evaluate(() => game.state === 'play' && game.me.species === 'mouse')); await page.screenshot({ path: `${shots}screen-mouse.png` });
+  await page.evaluate(() => { game.round.grace = 0; game.round.capture(game.me); }); await page.keyboard.down('KeyW'); const g = await page.evaluate(() => game.loco.head.toArray()); await page.waitForTimeout(800); await page.keyboard.up('KeyW');
+  check('Ghost flies on screen', await page.evaluate(g => !game.me.alive && Math.hypot(game.loco.head.x - g[0], game.loco.head.z - g[2]) > 1, g));
+  await page.click('#back'); await page.check('input[value=wolf]', { force: true }); await page.click('#flat'); await page.waitForTimeout(500);
+  await page.evaluate(() => { game.round.grace = 0; game.loco.placeAt(0, 0, 17); game.flat.yaw = 0; const b = game.round.bots[0]; b.update = () => {}; b.p.head.set(0, .28, 14); });
+  await page.keyboard.press('KeyE'); await page.waitForFunction(() => game.round.preyLeft < 9, null, { timeout: 8000 }).catch(() => {});
+  check('Lunging into a mouse catches it on screen', await page.evaluate(() => game.round.preyLeft < 9)); await page.screenshot({ path: `${shots}screen-wolf.png` });
+  await page.evaluate(() => { game.round.left = .1; }); await page.waitForFunction(() => game.mode === 'menu', null, { timeout: 40000 }).catch(() => {});
+  check('The result shows on the menu after a round', (await page.textContent('#info')).includes('survived'), await page.textContent('#info'));
   check('No errors on desktop', !errors.length, errors.join(' | ')); await page.close();
 }
 
 /* ---------- Phone preview ---------- */
-if (part !== 'vr') {
+if (part === 'all' || part === 'screen') {
   const ctx = await browser.newContext({ ...devices['Pixel 7'] }), page = await ctx.newPage(), errors = watch(page);
-  await page.goto(url); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}9-phone-menu.png` });
+  await page.goto(url); await page.waitForTimeout(500); await page.screenshot({ path: `${shots}phone-menu.png` });
   await page.tap('#flat'); await page.waitForTimeout(500);
+  await page.evaluate(() => { game.round.grace = 99; game.loco.placeAt(0, 0, 21); game.flat.yaw = 0; });
   const touch = (type, x, y) => page.evaluate(([type, x, y]) => document.querySelector('canvas').dispatchEvent(new PointerEvent(type, { pointerId: 5, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })), [type, x, y]);
   await touch('pointerdown', 90, 650); await touch('pointermove', 90, 590);
-  await page.waitForFunction(() => game.loco.head.z < -2, null, { timeout: 30000 }).catch(() => {}); await touch('pointerup', 90, 590);
-  check('Touch stick walks', await page.evaluate(() => game.loco.head.z < -2 && game.flat.stick.y === 0));
+  await page.waitForFunction(() => game.loco.head.z < 19, null, { timeout: 30000 }).catch(() => {}); await touch('pointerup', 90, 590);
+  check('Touch stick walks', await page.evaluate(() => game.loco.head.z < 19 && game.flat.stick.y === 0));
   const y = await page.evaluate(() => game.loco.head.y); await page.tap('#jump');
   await page.waitForFunction(y => game.loco.head.y > y + .3, y, { timeout: 10000 }).catch(() => {});
   check('Touch jump button jumps', await page.evaluate(y => game.loco.head.y > y + .2, y));
-  await page.screenshot({ path: `${shots}10-phone.png` });
+  await page.screenshot({ path: `${shots}phone.png` });
+  await page.tap('#ability'); await page.waitForTimeout(300); check('Touch ability button works', (await page.textContent('#hud')).includes(' in '), await page.textContent('#hud'));
   check('No errors on phone', !errors.length, errors.join(' | ')); await ctx.close();
 }
 

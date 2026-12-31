@@ -1,102 +1,110 @@
-# Game brief
+# FERAL: game brief
 
-A browser-based VR horror game (WebXR + Three.js) for Meta Quest, hosted on GitHub Pages. Inspired by GILLA's arm movement and "be the monster" idea, but original: don't copy its name, characters, maps or assets.
+A VR multiplayer horror game for Meta Quest, inspired by Gilla and Gorilla Tag arm movement. One predator hunts nine prey. It must be original: don't copy names, characters, maps or assets from other games.
 
-## Core idea
+Decided by Steven on 31 December 2026:
 
-Players are PREY or PREDATORS, all real animals. Passives and abilities come from what the animal does in real life. Players see their own animal's front legs as hands.
+- **Web, not Unity.** WebXR and Three.js, hosted on GitHub Pages, opened in the Quest browser.
+- **FERAL replaces the older realistic design, but ripping stays.**
+- **Computer players first**, online play as a later step.
 
-## Starter code
+Build small and step by step. Explain things simply, because Steven is a beginner. Never generate paid AI 3D models without asking him first.
 
-`starter/cold-cut/index.html` is a playable single-file prototype. Reuse its arm movement, grip climbing, blood and chunks, sound, sound-hunting AI, wrist display and on-screen preview. Tested in the IWER emulator only, never on a real headset.
+## Core game
 
-`starter/animals/` holds 11 code-sculpted animals. `preview.png` shows them.
-
-- `10_core.js`: shared helpers and renderer setup
-- `20_sculpt.js`: shapes to smooth skinned mesh, fur material, `Body` class, `pose()` animation
-- `30_species.js`: the animals, with colours, patterns, passives and abilities as text
-- `head.html` + the three files in order + `studio.js` + closing tags make a small model viewer. Call `studio('tiger', 0.7)` in the console.
-
-Status: the models render well standing still. `Body.tear(edge)` and the movement in `pose()` are written but untested. Each animal takes roughly 0.4 to 1.1 seconds to generate on a desktop CPU, so generate behind a loading screen or bake them at build time. Fur layers multiply triangles (14k to 37k per layer), so the meshes need lighter versions for Quest.
-
-Known model problems:
-
-- Rabbit: eyes sink into the fur and the face is hard to read
-- Armadillo: the head plate floats away from the head
-- Wolf: teeth and jaw look messy
-- Tiger and bear: look cute, and should look threatening
+- 1 predator against 9 prey. Rounds last 3 minutes. Maps are slightly bigger than Gilla's.
+- Prey win by surviving. The predator wins by catching everyone.
+- Caught prey spectate with a free-fly ghost camera. No infection mode.
+- Every minute, all prey are revealed through walls for 3 seconds. Just before it, the predator's sound plays across the whole map: wolf howl, eagle screech, snake hiss, bear roar, crocodile bellow.
+- The predator is picked at random with a pity system: your chance rises every round you aren't picked and resets when you are.
 
 ## Movement
 
-- No stick walking. Push off floors, walls and objects with your hands to run, climb and leap.
-- Each frame, sweep each hand from its last position to its new one so it can't pass through solids. A hand touching a surface stays planted and the body moves the opposite way. With two planted hands, average them. On release, launch with the average speed of the last 0.1 seconds, boosted slightly and capped.
-- Grip holds climbable things. After letting go, that hand ignores collisions for about 0.35 seconds so the player drops cleanly.
+- Everyone moves with two arms: push, climb and jump. No stick walking. Only ghosts fly with a stick.
+- Each frame, sweep each hand from its last position to its new one so it can't pass through solids. A planted hand stays put and the body moves the opposite way. With two planted hands, average them. On release, launch with the average speed of the last 0.1 seconds, boosted and capped.
+- Grip holds climbable things. After letting go, that hand ignores collisions for about 0.35 seconds.
 - Right stick snap turns. Vibrate on contact.
-- Also provide an on-screen preview for phone and desktop, with touch and keyboard controls.
-
-## Predators
-
-| Animal | Passive | Ability |
-|---|---|---|
-| Tiger | Prey notice it late when it moves slowly | Pounce: a huge leap |
-| Grey wolf | Gets faster the longer it keeps running | Howl: reveals prey through walls |
-| Grizzly bear | Tears twice as easily, one swipe can kill | Roar: freezes nearby prey |
-| Cheetah | Every push launches further | Sprint: 4 seconds of extreme speed, then a recovery |
-| Komodo dragon | Venomous scratches slow prey until they collapse | Tongue flick: shows scent trails |
+- Animals move differently: Monkey has long arms and swings, Mouse has tiny fast pushes, Eagle flaps and glides, Wolf is fast on flat ground, Penguin slides on ice.
+- Also provide an on-screen preview for phone and desktop.
 
 ## Prey
 
 | Animal | Passive | Ability |
 |---|---|---|
-| Rabbit | Always hears the predator's direction | Zigzag: a sudden burst |
-| White-tailed deer | Longer jumps | Bound: one enormous leap |
-| Porcupine | First grab stuns the predator | Bristle: stuns anything touching it |
-| Skunk | Predators hesitate before attacking | Spray: a blinding cloud |
-| Armadillo | Survives the first two hits | Curl up: briefly invulnerable |
-| Flying squirrel | Climbs any tree, glides with arms spread | Launch: springs high into the air |
+| Mouse | Tiny, fits in tunnels, quiet | Dash burst |
+| Monkey | Long arms, climbs and swings | Throw a stun item |
+| Rabbit | Higher jump, hears the predator from far | Double hop |
+| Squirrel | Climbs trees fast, falls slowly | Glide for 3 seconds |
+| Frog | Jumps far, swims fast | Tongue grapple to a wall |
+| Deer | Fastest prey on flat ground | Back kick stun |
+| Penguin | Slides fast on ice, swims fast | Belly slide dash |
+| Turtle | Shell blocks one hit, slow | Hide in shell: invincible for 4 seconds, can't move |
+| Bat | Hangs upside down, sees in the dark | Echolocation ping shows the predator through walls |
+| Fox | Leaves fake scent trails | Burrow underground briefly |
+
+## Predators
+
+| Animal | Passive | Ability |
+|---|---|---|
+| Wolf | Smell trail, fast on the ground | Lunge |
+| Eagle | Flaps and glides, sees prey from far above | Dive grab |
+| Snake | Fits in tunnels, quiet, heat vision | Coil spring jump |
+| Bear | Breaks doors and crates, tanky | Roar slows nearby prey |
+| Crocodile | Hidden in water, fast swimmer | Snap dash |
 
 ## Ripping (predator only)
 
 - Grab prey with one hand and it struggles. Grab another part with the other hand and pull apart to tear it.
-- Head, each front leg, each back leg and tail come off. Pulling the chest and belly apart splits the torso in half.
-- Before a tear: stretching, stronger vibration and dripping blood. After: the torn part stays in the hand and can be thrown, and stumps show muscle, bone and guts.
-- Bodies and loose parts stay in the world and can be grabbed and torn again.
-- Blood sprays, lands and leaves splats on floors and walls.
-- Gore setting: off, normal, extreme.
-- The on-screen preview needs buttons for grab, leg, head and split.
+- Head, front legs, back legs and tail come off. Pulling the chest and belly apart splits the torso.
+- Before a tear: stretching, stronger vibration, dripping blood. After: the part stays in the hand and can be thrown.
+- Bodies and loose parts stay in the world and can be torn again. A caught player is already a ghost by then, so ripping never keeps anyone waiting.
+- Gore setting: off, normal, extreme. The on-screen preview needs buttons for it.
 
-## Modes
+## Unlocks and lobby
 
-- Predator: hunt 6 AI prey in 3 minutes. The prey use their own abilities.
-- Prey: collect 8 food items and reach the burrow with 3 lives, while an AI predator using its real traits hunts by sight and sound. Hitting surfaces hard makes noise. Optional microphone input lets it hear the player.
-- Lobby: pick side, animal and map, with the chosen animal on a turntable.
+- Animals unlock by playtime. No crystals, gold or pay-to-win. Start with Mouse, Monkey, Rabbit and Wolf.
+- Cosmetics are separate, such as Golden Wolf or Skeleton Eagle.
+- The lobby has a computer to change your name, create or join private lobbies with a code, and change settings.
+- Private lobby settings: map, round time, force predator animal, reveal on or off.
 
 ## Maps
 
-1. Forest: hills, tall trees, logs, rocks, fog
-2. Jungle: giant trees, dense plants, climbable vines
-3. Caves: winding tunnels, glowing mushrooms, low light
-4. Abandoned town: houses you can enter, wrecked cars, overgrown streets
+1. Forest: trees, cabin, rocks, tunnels for Mouse and Snake
+2. Jungle: climbable and swingable trees, river
+3. Caves: dark, tunnels, hanging spots for Bat
+4. Ice tundra: open, ice sliding, snow hiding spots
+5. Later: swamp for Crocodile
 
-Each needs its own lighting, sound, collision and AI pathfinding.
+Maps loop so players can keep running. No unfair dead ends except loot and hiding spots.
 
-## Visual quality
+## Art style
 
-This matters a lot. Animals must look like the real thing, not blocky and not made of visible spheres and cylinders. Predators should look threatening. If free animal models with clear licenses would look better than the sculpted ones, show Steven the options before switching.
+- Low-poly stylised horror. Chunky, goofy proportions: big head, long arms, a body built for arm movement.
+- You can tell the animal instantly from its outline: ears, snout, beak, wings, tail, shell.
+- Flat matte colours, dark muted palette, simple textures, clean outlines. Not bright and not realistic.
+- Dark maps, heavy fog, dim flickering lights, a flashlight feel.
+- Creepy and abandoned: broken props, warning signs, scratch marks, dark stains on walls.
+- Animals look goofy in lobby light and scary in the dark.
+- End every 3D model prompt with: low poly stylized game asset, chunky proportions, flat colors, matte texture, dark muted palette, clean silhouette, T-pose, isolated on white background, no realistic details
 
 ## Technical
 
-- Vite and Three.js, split into sensible modules, with gameplay numbers in one tuning file.
-- Deploy to GitHub Pages with a GitHub Actions workflow. Say exactly which repo setting to change if it can't be changed for him.
-- Aim for a steady 72 fps on Quest 3. Reduce fur layers with distance and use instancing. Report draw calls and triangles for each map.
-- Test VR with the IWER headset emulator (`forceInstall: true` in Chromium) and Playwright. Look at screenshots of every animal and map before calling a milestone done.
-- Single-player for now, but structured so multiplayer can be added later.
+- Vite and Three.js, split into modules, with gameplay numbers in one tuning file.
+- Every push is tested. `main` deploys to GitHub Pages through GitHub Actions.
+- Aim for a steady 72 fps on Quest 3. Report draw calls and triangles for each map.
+- Test VR with the IWER emulator (`forceInstall: true`) and Playwright, and look at the screenshots before calling a step done.
+- Round rules and characters take plain player data, so computer players can be swapped for online ones. GitHub Pages can't run a game server, so online play needs a separate service.
 
-## Milestones
+## Steps
 
-1. Project setup, GitHub Pages deploy, and COLD CUT's arm movement working in a simple test area with things to climb
-2. Finished animals and lobby
-3. Forest map and predator mode with ripping
-4. Prey mode and all abilities
-5. Jungle, caves and town
-6. Performance and comfort pass
+1. Done: project setup, deploy, arm movement and practice yard
+2. First FERAL build: Forest blockout, Mouse against Wolf, round timer, catching, ghost camera, howl and reveal, computer players
+3. Ripping, with the gore setting
+4. Online play with private lobby codes, names and the lobby computer
+5. More animals, starting with Monkey and Rabbit, plus playtime unlocks
+6. Jungle, caves and ice tundra
+7. Better models, cosmetics, performance and comfort. Swamp after that.
+
+## Old material
+
+`starter/` holds the first movement prototype and realistic animal models. The movement and sound have been ported. The realistic animals don't fit FERAL's look, but `starter/cold-cut/index.html` still has blood and chunk code to reuse for ripping.
