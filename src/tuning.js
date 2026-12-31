@@ -1,6 +1,22 @@
 /* Every gameplay number lives here. Distances are metres, times are seconds. */
 export const TUNE = {
-  gore: 1,                  // 0 = off, 1 = normal, 2 = extreme
+  gore: 1,                  // starting choice: 0 = off, 1 = normal, 2 = extreme
+  goreLevels: [             // blood: drops per splash. chunks: loose bits per tear. ease: how far you must pull
+    { name: 'Off' },
+    { name: 'Normal', blood: 1, chunks: 3, ease: 1, splat: 1 },
+    { name: 'Extreme', blood: 2.4, chunks: 11, ease: .7, splat: 1.6 },
+  ],
+  rip: {
+    // Metres a joint must be stretched before it tears. The weakest joint between your hands goes first.
+    neck: 0.15, shoulder: 0.1, hip: 0.11, tail: 0.08, waist: 0.19,
+    reach: 0.16,            // how far past a body part's surface your paw can grab it
+    thinBias: 0.06,         // how much paws favour legs and tails over the body behind them
+    grabWindow: 0.25,       // pressing grip slightly early still counts
+    struggle: 5,            // a freshly caught body fights back this long
+    throwBoost: 1.15, throwMax: 10,
+    drip: 6,                // a fresh stump drips this long
+    screenReach: 2.2,       // on-screen preview: how close a body must be to grab
+  },
   move: {
     gravity: 9,
     launch: 1.2,            // boost on the speed you had when you let go

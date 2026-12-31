@@ -58,7 +58,7 @@ Build small and step by step. Explain things simply, because Steven is a beginne
 - Head, front legs, back legs and tail come off. Pulling the chest and belly apart splits the torso.
 - Before a tear: stretching, stronger vibration, dripping blood. After: the part stays in the hand and can be thrown.
 - Bodies and loose parts stay in the world and can be torn again. A caught player is already a ghost by then, so ripping never keeps anyone waiting.
-- Gore setting: off, normal, extreme. The on-screen preview needs buttons for it.
+- Gore setting: off, normal, extreme. The on-screen preview needs buttons for it. Off means no blood, bodies or tearing: a catch leaves a puff of dust.
 
 ## Unlocks and lobby
 
@@ -99,7 +99,7 @@ Maps loop so players can keep running. No unfair dead ends except loot and hidin
 
 1. Done: project setup, deploy, arm movement and practice yard
 2. First FERAL build: Forest blockout, Mouse against Wolf, round timer, catching, ghost camera, howl and reveal, computer players
-3. Ripping, with the gore setting
+3. Ripping, with the gore setting (built, waiting for a headset test)
 4. Online play with private lobby codes, names and the lobby computer
 5. More animals, starting with Monkey and Rabbit, plus playtime unlocks
 6. Jungle, caves and ice tundra

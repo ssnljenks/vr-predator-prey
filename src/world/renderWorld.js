@@ -39,7 +39,7 @@ export function renderWorld(map, scene) {
   for (const [name, list] of Object.entries(byMaterial)) {
     const mesh = new THREE.Mesh(mergeGeometries(list.map(g => g.index ? g.toNonIndexed() : g)), M[name]);
     mesh.receiveShadow = !['paint', 'stain'].includes(name); mesh.castShadow = !['ground', 'yard', 'paint', 'stain', 'scratch'].includes(name);
-    mesh.matrixAutoUpdate = false; group.add(mesh);
+    mesh.matrixAutoUpdate = false; mesh.name = name; group.add(mesh);
   }
   for (const s of map.signs) {
     const lines = s.text.split('\n').length, panel = makePanel(s.width, s.width * (.08 + lines * .17), 512, s.tone);

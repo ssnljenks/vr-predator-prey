@@ -93,5 +93,8 @@ export function buildTestYard() {
   w.box([0, 1, 7], [2.4, 2, .04], { material: 'metal' });
   sign('THIN PANEL\nYour hands should\nnever pass through', 0, 2.45, 7, Math.PI, 1.6);
 
-  return { name: 'yard', world: w, half: HALF, markers, signs, paint, leaves, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
+  /* ---- Beside the start: bodies to practise tearing ---- */
+  const bodies = [[2.6, .55, .4], [3.4, .55, 1.3], [2.4, .55, 1.9]];
+
+  return { name: 'yard', bodies, world: w, half: HALF, markers, signs, paint, leaves, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
 }

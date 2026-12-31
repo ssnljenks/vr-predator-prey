@@ -1,5 +1,5 @@
 /* Plays the built game in the IWER headset emulator and checks it end to end.
-   Run with `npm run test:vr`, or `node tests/headset.mjs yard|feral|screen` for one part of an
+   Run with `npm run test:vr`, or `node tests/headset.mjs yard|feral|rip|screen` for one part of an
    already built game. Screenshots land in tests/shots/. */
 import { chromium, devices } from 'playwright';
 import { preview } from 'vite';
@@ -166,6 +166,87 @@ if (part === 'all' || part === 'feral') {
   check('No errors in the round', !errors.length, errors.join(' | ')); await page.close();
 }
 
+/* ---------- Ripping, with the controllers ---------- */
+if (part === 'all' || part === 'rip') {
+  const { page, errors, shot } = await enterVR();
+  await page.evaluate(() => {
+    // Where a point in the world is, as an offset from the headset.
+    window.offset = p => { const l = game.loco, v = p.clone().sub(l.head).applyAxisAngle({ x: 0, y: 1, z: 0 }, -l.yaw).divideScalar(l.scale); return [v.x, v.y, v.z]; };
+    window.part = (name, group = null) => game.bodies.parts.find(p => p.name === name && (!group || p.group === group));
+    // Steer a paw onto a part by eye, taking legs by the end: it swings, and the paw sits a little behind the controller.
+    window.home = async (p, i = 1) => { const at = () => p.thin ? game.bodies.point(p, p.balls.at(-1).at, p.x.clone()) : p.x, e = [0, 0, 0]; for (let n = 0; n < 4; n++) { const o = offset(at()).map((v, k) => v + e[k]); await arms(i ? null : o, i ? o : null, .1); const t = offset(at()), h = offset(game.loco.hands[i].pos); t.forEach((v, k) => { e[k] += v - h[k]; }); } };
+    window.standBy = async g => { const c = g.parts[0].x; await teleport(c.x, 0, c.z + .5, 0); };
+    // Reach for two parts of a body and grip them, one paw each.
+    window.takeBoth = async (g, a, b) => {
+      await grip(0, 0); await standBy(g); const A = g.parts.find(p => p.name === a), B = g.parts.find(p => p.name === b);
+      await arms(offset(A.x), null, .3); await home(A, 0); await grip(1, 0); await arms([-.12, -.2, -.45], null, .3); await drive(.3);
+      await arms(null, offset(B.x), .3); await home(B);
+      await grip(1, 1); return game.bodies.holds.map(h => h?.part.name);
+    };
+    window.pullApart = async () => { const d = device.position, c = device.controllers, mid = [c.left, c.right].map(c => c.position), v = [0, 1, 2].map(i => ['x', 'y', 'z'].map(k => mid[1][k] - mid[0][k])[i]), n = Math.hypot(...v) || 1, L = [mid[0].x - d.x, mid[0].y - d.y, mid[0].z - d.z], R = [mid[1].x - d.x, mid[1].y - d.y, mid[1].z - d.z]; await arms(L.map((x, i) => x - v[i] / n * .3), R.map((x, i) => x + v[i] / n * .3), .8); };
+  });
+  const gorePost = () => page.evaluate(async () => { const p = game.map.pads.find(p => p.id === 'gore').at; await teleport(p.x - .5, 0, p.z + .6); await arms(null, offset(p), .25); await drive(.15); const g = game.TUNE.gore; await arms(null, [.25, -.2, -.3], .2); await drive(1); return g; });
+  await page.evaluate(() => drive(1.4));
+  const levels = [await gorePost(), await gorePost(), await gorePost()];
+  check('The GORE post steps through extreme, off and normal', levels.join() === '2,0,1', levels.join());
+
+  await page.evaluate(async () => { game.goYard(); await drive(2); });
+  check('The practice yard has three bodies in one piece', await page.evaluate(() => game.bodies.groups.length === 3 && game.bodies.groups.every(g => g.joints.length === 7)));
+  await page.evaluate(async () => { await teleport(2.8, 0, 2.6, 0); look(-.35); await drive(.3); }); await shot('rip-1-bodies');
+  let r = await page.evaluate(() => takeBoth(game.bodies.groups[0], 'chest', 'head'));
+  check('Each paw grips its own part', r.join() === 'chest,head', r.join());
+  const still = await page.evaluate(async () => { pulses.length = 0; await drive(1); return game.bodies.groups.length; });
+  check('Just holding a body tears nothing', still === 3);
+  r = await page.evaluate(async () => {
+    const seen = []; let on = true; (function watch() { const g = game.bodies.holds[0]?.part.group; seen.push(g?.weak ? g.weak.gap : -1); if (on) requestAnimationFrame(watch); })();
+    await pullApart(); on = false; return { groups: game.bodies.groups.length, held: game.bodies.holds.map(h => h?.part.name), stretch: Math.max(...seen), blood: game.fx.splatCount, buzz: pulses.map(p => p[1]) };
+  });
+  check('Pulling your paws apart tears the head off', r.groups === 4 && r.held.join() === 'chest,head', `stretched ${(r.stretch * 100).toFixed(0)} cm first`);
+  check('Vibration builds up, then kicks on the tear', r.buzz.some(v => v > .2 && v < .5) && Math.max(...r.buzz) === 1); await shot('rip-2-head');
+  await page.evaluate(() => drive(1)); check('Blood lands and stays', await page.evaluate(() => game.fx.splatCount > 10), `${await page.evaluate(() => game.fx.splatCount)} marks`);
+  const flew = await page.evaluate(async () => { const h = game.bodies.holds[1].part, a = h.x.clone(); await arms(null, [.2, 0, -.2], .2); await arms(null, [.2, .15, -.75], .13); device.controllers.right.updateButtonValue('squeeze', 0); await drive(1); return h.x.distanceTo(a); });
+  check('Letting go mid-swing throws the part', flew > 1, `${flew.toFixed(1)} m`);
+  for (const [a, b, kind] of [['chest', 'armR', 'a front leg'], ['belly', 'legR', 'a back leg'], ['belly', 'tail', 'the tail'], ['chest', 'belly', 'the torso']]) {
+    const t = await page.evaluate(async ([a, b]) => { const n = game.bodies.groups.length, held = await takeBoth(game.bodies.groups[1], a, b); await pullApart(); return { made: game.bodies.groups.length - n, held }; }, [a, b]);
+    check(`Tears off ${kind}`.replace('off the torso', 'the torso in two'), t.made === 1 && t.held.join() === `${a},${b}`, t.held.join());
+  }
+  await shot('rip-3-split'); await page.evaluate(async () => { await grip(0, 0); await teleport(2.9, 0, 3, 0); await drive(1.5); }); await shot('rip-4-after');
+  const cost = await page.evaluate(() => [game.stats.calls, game.stats.triangles]); console.log(`INFO  Yard with torn bodies, both eyes: ${cost[0]} draw calls, ${cost[1]} triangles`);
+  const climb = await page.evaluate(async () => { await teleport(7, 0, -4.35); await arms([-.1, .2, -.4], null, .25); await grip(1, 0); const ok = !!game.loco.hands[0].hold && !game.bodies.holds[0]; await grip(0, 0); return ok; });
+  check('Grip still climbs trees', climb);
+
+  // In a round: catch with a closed paw, feel it struggle, tear it while the others play on.
+  const catchOne = role => page.evaluate(async role => {
+    game.startRound(role); look(0); const r = game.round; r.grace = 0; await teleport(0, 0, 17, 0);
+    r.bots.forEach((b, i) => { b.update = () => { b.speed = 0; b.settle(.01); }; if (i < 3) { b.feet.set(-1 + i, 0, 15.6); b.p.yaw = Math.PI; } }); await drive(.4);
+    const q = r.bots[1].p; await teleport(q.head.x, 0, q.head.z + 1, 0); pulses.length = 0; const o = offset(q.head); await arms(null, [o[0] + .1, o[1] + .35, o[2] + .35], .2); device.controllers.right.updateButtonValue('squeeze', 1); await arms(null, o, .25); await drive(.4);
+    return { caught: !q.alive, bodies: game.bodies.groups.length, held: game.bodies.holds[1]?.part.name, life: game.bodies.groups[0]?.life, puff: game.fx.puffList.length, splats: game.fx.splatCount, buzz: pulses.filter(p => p[0] === 'right' && p[1] === .25).length };
+  }, role);
+  r = await catchOne('wolf');
+  check('Catching with a closed paw leaves the mouse in it', r.caught && r.held && r.bodies === 1, r.held);
+  check('It struggles in your paw', r.life > 3 && r.buzz > 0, `${r.buzz} kicks`); await page.evaluate(() => arms(null, [.1, -.05, -.5], .2)); await shot('rip-5-caught');
+  r = await page.evaluate(async () => {
+    const G = game.bodies, g = G.holds[1].part.group, one = G.holds[1].part.name, two = ['belly', 'head', 'chest'].find(n => n !== one), t = game.round.left; await arms(offset(g.parts.find(p => p.name === two).x), null, .25); await grip(1, 1); const held = G.holds.map(h => h?.part.name);
+    await pullApart(); return { groups: G.groups.length, held, ran: t - game.round.left, state: game.state };
+  });
+  check('A caught mouse tears while the round keeps running', r.groups === 2 && r.ran > .5 && r.state === 'play', r.held.join()); await shot('rip-6-round');
+
+  await page.evaluate(async () => { await grip(0, 0); game.setGore(0); });
+  r = await catchOne('wolf');
+  check('Gore off: a catch leaves dust, with no body and no blood', r.caught && !r.bodies && !r.held && r.puff > 0 && !r.splats); await shot('rip-7-off');
+  check('Gore off hides the stains in the cabin', await page.evaluate(() => { const s = game.map.group.getObjectByName('stain'); return !!s && !s.visible; }));
+  await page.evaluate(async () => { await grip(0, 0); game.goYard(); await drive(.3); }); check('Gore off: no bodies in the yard', await page.evaluate(() => !game.bodies.groups.length));
+
+  await page.evaluate(async () => { game.setGore(2); await drive(1.5); });
+  r = await page.evaluate(async () => { await takeBoth(game.bodies.groups[0], 'chest', 'belly'); await pullApart(); await drive(.8); return { groups: game.bodies.groups.length, chunks: game.fx.chunkList.length, splats: game.fx.splatCount }; });
+  check('Extreme has far more blood and chunks', r.groups === 4 && r.chunks >= 11 && r.splats > 60, JSON.stringify(r)); await shot('rip-8-extreme');
+
+  // Prey can't tear anything.
+  r = await page.evaluate(async () => { await grip(0, 0); game.startRound('mouse'); const q = game.round; q.grace = 0; q.predator.head.set(24, .6, -25); q.bots.forEach(b => { b.update = () => {}; }); await teleport(0, 0, 17, 0); q.capture(q.bots[3].p); const b = game.bodies.groups[0]; b.parts.forEach(p => p.x.add({ x: -b.parts[0].x.x, y: .1, z: 16.6 - b.parts[0].x.z })); b.life = 0; await drive(.6); await arms(offset(b.parts[0].x), null, .25); await grip(1, 0); return !!game.bodies.holds[0]; });
+  check('Prey cannot pick bodies up', !r);
+  check('No errors while ripping', !errors.length, errors.join(' | ')); await page.close();
+}
+
 /* ---------- Desktop preview ---------- */
 if (part === 'all' || part === 'screen') {
   const page = await browser.newPage({ viewport: { width: 1100, height: 640 } }), errors = watch(page);
@@ -189,8 +270,17 @@ if (part === 'all' || part === 'screen') {
   await page.evaluate(() => { game.round.grace = 0; game.loco.placeAt(0, 0, 17); game.flat.yaw = 0; const b = game.round.bots[0]; b.update = () => {}; b.p.head.set(0, .28, 14); });
   await page.keyboard.press('KeyE'); await page.waitForFunction(() => game.round.preyLeft < 9, null, { timeout: 8000 }).catch(() => {});
   check('Lunging into a mouse catches it on screen', await page.evaluate(() => game.round.preyLeft < 9)); await page.screenshot({ path: `${shots}screen-wolf.png` });
+  for (const [key, joints] of [['KeyF', 7], ['Digit1', 6], ['Digit2', 5], ['Digit3', 4]]) {
+    await page.keyboard.press(key); await page.waitForFunction(n => game.bodies.holds[0] && game.bodies.groups.reduce((s, g) => s + g.joints.length, 0) === n && !game.bodies.holds[1], joints, { timeout: 15000 }).catch(() => {});
+    if (key === 'Digit2') await page.screenshot({ path: `${shots}screen-rip.png` });
+  }
+  check('F, 1, 2 and 3 pick up a body and tear a leg, the head and the torso', await page.evaluate(() => game.bodies.groups.length === 4), `${await page.evaluate(() => game.bodies.groups.length)} pieces`);
+  await page.keyboard.press('KeyF'); await page.waitForFunction(() => !game.bodies.holds[0], null, { timeout: 5000 }).catch(() => {}); check('F again throws it', await page.evaluate(() => !game.bodies.holds[0]));
   await page.evaluate(() => { game.round.left = .1; }); await page.waitForFunction(() => game.mode === 'menu', null, { timeout: 40000 }).catch(() => {});
   check('The result shows on the menu after a round', (await page.textContent('#info')).includes('survived'), await page.textContent('#info'));
+  await page.check('input[name=gore][value="0"]', { force: true }); await page.reload(); await page.waitForFunction(() => window.game);
+  check('The gore choice is remembered', await page.evaluate(() => game.TUNE.gore === 0 && document.querySelector('input[name=gore]:checked').value === '0'));
+  await page.click('#yard'); await page.waitForTimeout(400); check('Gore off hides the tearing buttons', !await page.isVisible('#rip'));
   check('No errors on desktop', !errors.length, errors.join(' | ')); await page.close();
 }
 
@@ -209,6 +299,9 @@ if (part === 'all' || part === 'screen') {
   check('Touch jump button jumps', await page.evaluate(y => game.loco.head.y > y + .2, y));
   await page.screenshot({ path: `${shots}phone.png` });
   await page.tap('#ability'); await page.waitForTimeout(300); check('Touch ability button works', (await page.textContent('#hud')).includes(' in '), await page.textContent('#hud'));
+  await page.tap('#back'); await page.tap('#yard'); await page.waitForTimeout(1200); await page.evaluate(() => { const c = game.bodies.groups[0].parts[0].x; game.loco.placeAt(c.x, 0, c.z + 1); game.flat.yaw = 0; });
+  await page.waitForTimeout(300); await page.tap('[data-rip=grab]'); await page.waitForFunction(() => game.bodies.holds[0], null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(500); await page.tap('[data-rip=leg]');
+  await page.waitForFunction(() => game.bodies.groups.length === 4, null, { timeout: 15000 }).catch(() => {}); check('Touch buttons grab and tear', await page.evaluate(() => game.bodies.groups.length === 4)); await page.screenshot({ path: `${shots}phone-rip.png` });
   check('No errors on phone', !errors.length, errors.join(' | ')); await ctx.close();
 }
 

@@ -114,7 +114,7 @@ export function buildForest() {
   for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2; w.box([Math.sin(a) * 6, 1.4, L + Math.cos(a) * 6], [2.75, 2.8, .4], m('planks'), [0, a, 0]); }
   for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; w.capsule([Math.sin(a) * .55 - .18, .1, L + 2.6 + Math.cos(a) * .55], [Math.sin(a) * .55 + .18, .1, L + 2.6 + Math.cos(a) * .55], .13, m('rock')); }
   w.capsule([-.35, .14, L + 2.5], [.35, .2, L + 2.75], .09, m('bark')); w.capsule([.1, .16, L + 2.95], [-.1, .26, L + 2.3], .08, m('bark'));
-  const pads = [['mouse', -2.1, -1.9, 'MOUSE'], ['random', -.7, -2.5, 'RANDOM'], ['wolf', .7, -2.5, 'WOLF'], ['yard', 2.1, -1.9, 'PRACTICE']].map(([id, x, z, label]) => {
+  const pads = [['mouse', -2.1, -1.9, 'MOUSE'], ['random', -.7, -2.5, 'RANDOM'], ['wolf', .7, -2.5, 'WOLF'], ['yard', 2.1, -1.9, 'PRACTICE'], ['gore', 3.3, -.8, 'GORE']].map(([id, x, z, label]) => {
     w.capsule([x, 0, L + z], [x, .36, L + z], .13, m('timber')); return { id, label, pos: [x, .62, L + z] };
   });
 

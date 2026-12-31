@@ -65,9 +65,10 @@ export class Round {
     if (player.head.distanceTo(this.predator.head) < reach) this.bots.find(b => b.p === this.predator)?.hear(player);
   }
 
-  capture(prey) {
+  /** `hand` is which paw made the catch, when a real player did it. */
+  capture(prey, hand = -1) {
     if (!prey.alive || this.grace > 0 || this.over) return;
-    prey.alive = false; this.emit({ type: 'caught', player: prey });
+    prey.alive = false; this.emit({ type: 'caught', player: prey, hand });
     if (!this.preyLeft) this.finish('predator');
   }
   finish(winner) { if (this.over) return; this.over = winner; this.revealFor = 0; this.emit({ type: 'end', winner }); }
@@ -79,7 +80,8 @@ export class Round {
       if (!p.alive) continue;
       _m.copy(p.head); _m.y -= .2 * p.scale;
       const r = TUNE.animals[p.species].bodyRadius + TUNE.catch.hand;
-      if (onScreen ? _m.distanceTo(w.head) < TUNE.flat.catchRange : w.hands.some(h => h.distanceTo(_m) < r)) this.capture(p);
+      const hand = w.hands.findIndex(h => h.distanceTo(_m) < r);
+      if (onScreen ? _m.distanceTo(w.head) < TUNE.flat.catchRange : hand >= 0) this.capture(p, onScreen ? -1 : hand);
     }
   }
 
