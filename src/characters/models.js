@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { V, UP } from '../core/math.js';
 import { PARTS } from '../game/anatomy.js';
+import { RiggedAnimal } from './riggedModel.js';
 
 /*
  * Placeholder animals made of simple flat-coloured shapes. Each one is a head, a body,
@@ -125,7 +126,14 @@ export class AnimalPool {
     this.all = [...Object.values(this.parts), this.ghost, this.shade];
   }
 
+  /** Swap the placeholder for a loaded model. The outline and shadow stay as they are. */
+  useModel(rig, scene) {
+    this.rigged?.forEach(r => r.root.removeFromParent()); this.rigged = Array.from({ length: this.max }, () => new RiggedAnimal(rig, scene));
+    for (const m of Object.values(this.parts)) m.visible = false;
+  }
+
   hide(i) {
+    this.rigged?.[i].hide();
     for (const k of ['head', 'body', 'eyes']) this.parts[k]?.setMatrixAt(i, HIDE);
     for (let k = 0; k < 4; k++) this.parts.arm.setMatrixAt(i * 4 + k, HIDE);
     for (let k = 0; k < 2; k++) this.parts.paw.setMatrixAt(i * 2 + k, HIDE);
@@ -139,6 +147,7 @@ export class AnimalPool {
     else { _m.compose(p.head, _q, _s.setScalar(S)); for (const k of ['head', 'body', 'eyes']) this.parts[k]?.setMatrixAt(i, _m); }
     // Far-off outlines are drawn bigger so a mouse across the map is still easy to spot.
     if (eye) this.ghost.setMatrixAt(i, _m.compose(p.head, _q, _s.setScalar(S * Math.max(1, eye.distanceTo(p.head) / 11))));
+    if (this.rigged) this.rigged[i].pose(p, firstPerson);
     this.shade.setMatrixAt(i, p.head.y < 1.6 * S ? _m.compose(_p.set(p.head.x, .02, p.head.z), _q2.identity(), _s.setScalar(S)) : HIDE);
 
     for (let k = 0; k < 2; k++) {
@@ -167,7 +176,7 @@ export class AnimalPool {
  */
 export function pawTurn(out, hand, aim, yaw, right, dt) {
   _q.setFromAxisAngle(UP, yaw).multiply(aim); _z.set(0, 0, -1).applyQuaternion(_q);
-  if (hand.touch) _y.copy(hand.normal); else _y.set(right ? .8 : -.8, .6, 0).applyQuaternion(_q);
+  if (hand.touch || hand.slide) _y.copy(hand.normal); else _y.set(right ? .8 : -.8, .6, 0).applyQuaternion(_q);
   const into = Math.min(.4, Math.max(0, -_z.dot(_y)));                      // reaching straight at a wall points the claws up it
   _z.addScaledVector(_x.set(0, 1, 0).applyQuaternion(_q), into).addScaledVector(_y, -_z.dot(_y));
   if (_z.lengthSq() < 1e-6) return;

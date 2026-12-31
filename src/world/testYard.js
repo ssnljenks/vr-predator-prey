@@ -7,7 +7,7 @@ import { seeded } from '../core/math.js';
  */
 export function buildTestYard() {
   const w = new World(), r = seeded(11);
-  const markers = [], signs = [], paint = [], leaves = [];
+  const markers = [], signs = [], paint = [], firs = [];
   const climb = m => ({ climb: true, material: m });
   const marker = (name, x, y, z) => markers.push({ name, pos: [x, y, z] });
   const sign = (text, x, y, z, yaw = 0, width = 1.2) => signs.push({ text, pos: [x, y, z], yaw, width });
@@ -24,16 +24,16 @@ export function buildTestYard() {
     paint.push({ pos: [0, .005, -z], size: [3, .01, .08] });
     sign(`${z} m`, 1.9, .35, -z, 0, .5);
   }
-  w.capsule([-1.6, .16, -8], [1.6, .16, -8], .16, climb('bark'));
-  w.capsule([-1.6, .27, -12.5], [1.6, .27, -12.5], .27, climb('bark'));
-  w.capsule([-1.6, .4, -17], [1.6, .4, -17], .4, climb('bark'));
+  w.capsule([-1.6, .16, -8], [1.6, .16, -8], .16, { ...climb('bark'), sawn: true });
+  w.capsule([-1.6, .27, -12.5], [1.6, .27, -12.5], .27, { ...climb('bark'), sawn: true });
+  w.capsule([-1.6, .4, -17], [1.6, .4, -17], .4, { ...climb('bark'), sawn: true });
   marker('Run', 0, .9, -21);
   sign('RUN\nSwing your hands\ndown and back', -2.4, 1, -4, .35, 1.1);
 
   /* ---- Right: trees, a deck, monkey bars and a second deck ---- */
   const tree = (x, z, rad, h) => {
-    w.capsule([x, -.4, z], [x, h, z], rad, climb('bark'));
-    for (let i = 0; i < 6; i++) leaves.push({ pos: [x + r(-1.1, 1.1), h + r(-.2, 1.3), z + r(-1.1, 1.1)], r: r(.8, 1.3) });
+    w.capsule([x, -.4, z], [x, h + 2, z], rad, { ...climb('bark'), trunk: true, tip: rad * .3 }); w.capsule([x, -.3, z], [x, .75, z], rad * 1.4, { ...climb('bark'), tip: rad * .8, draw: false });
+    firs.push({ pos: [x, 0, z], low: Math.max(4.6, h - 1.6), top: h + 2.6, r: 1.9, turn: r(0, 6) });
   };
   const branch = (a, b, rad) => w.capsule(a, b, rad, climb('bark'));
   tree(7, -5, .26, 6.5);
@@ -96,5 +96,12 @@ export function buildTestYard() {
   /* ---- Beside the start: bodies to practise tearing ---- */
   const bodies = [[2.6, .55, .4], [3.4, .55, 1.3], [2.4, .55, 1.9]];
 
-  return { name: 'yard', bodies, world: w, half: HALF, markers, signs, paint, leaves, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
+  /* ---- To your left at the start: gravity and speed controls, low enough for a mouse ---- */
+  const dials = [], X = -1.15;
+  w.box([X - .2, .17, -.1], [.1, .1, 3.3], { material: 'metal' });
+  for (const z of [-1.6, 1.4]) w.box([X - .2, .06, z], [.1, .12, .1], { material: 'metal' });
+  [['animal', 0, 'MOUSE\nOR WOLF'], ['gravity', -1, 'GRAVITY\nLESS'], ['gravity', 1, 'GRAVITY\nMORE'], ['speed', -1, 'TOP SPEED\nLESS'], ['speed', 1, 'TOP SPEED\nMORE'], ['power', -1, 'LAUNCH\nLESS'], ['power', 1, 'LAUNCH\nMORE'], ['reset', 0, 'RESET']]
+    .forEach(([id, way, label], i) => dials.push({ id, way, label, pos: [X, .38, 1.35 - i * .42] }));
+
+  return { name: 'yard', bodies, dials, board: { pos: [X - .55, 1.12, -.1], yaw: Math.PI / 2 }, world: w, half: HALF, markers, signs, paint, firs, spawn: { pos: [0, 0, 0], yaw: 0 }, limit: HALF + 6 };
 }

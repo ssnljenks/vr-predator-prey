@@ -4,6 +4,14 @@ import { solidDist } from '../world/collision.js';
 /**
  * Arm movement: push off anything with your hands, hold climbable things with grip.
  *
+ * What a hand does when it touches something:
+ *   light touch   the hand slides over the surface and the body doesn't notice
+ *   planted       pressed into a wall, or the floor while you're slow: the hand stays put
+ *                 and the body moves the opposite way
+ *   gliding       pressed into the floor while you're already moving: it holds you up and
+ *                 you keep your speed. Pushing backwards adds speed when the hand lifts.
+ *                 Pushing forwards brakes.
+ *
  * This knows nothing about WebXR, rendering or sound. It takes one plain input per
  * frame and reports what happened through `onEvent`, so it can be tested on its own,
  * driven by an AI, or replayed from network data later.
@@ -22,6 +30,11 @@ const newHand = index => ({
   anchor: V(),         // the spot it is planted on
   normal: V(0, 1, 0),  // direction out of the surface it last touched
   touch: false,        // planted on something
+  slide: false,        // touching, but not planted
+  press: 0,            // how far the real hand is pushed past the surface
+  give: V(),           // where the real hand was, relative to the anchor, when it was planted
+  last: V(),           // the controller's last position in play space
+  own: V(),            // the hand's own velocity, leaving out the body's
   hold: null,          // the climbable solid it is gripping
   free: 0,             // time left ignoring collisions after letting go
   ignore: null,        // the solid just let go of, ignored until the hand is clear of it
@@ -30,6 +43,7 @@ const newHand = index => ({
   grip: false,
 });
 
+const _t = V(), _at = V(), _lift = V(), _d = V();
 const _w = V(), _real = V(), _want = V(), _fix = V(), _free = V(), _step = V(), _n = V(), _c = V();
 
 export class Locomotion {
@@ -47,7 +61,9 @@ export class Locomotion {
     this.headLocal = V();
     this.head = V();
     this.hands = [newHand(0), newHand(1)];
-    this.history = [];
+    this.history = [];       // recent body movement, for launching off planted hands
+    this.strokes = [];       // recent hand movement while gliding, for adding speed
+    this.gliding = false;
     this.turnReady = true;
   }
 
@@ -56,8 +72,8 @@ export class Locomotion {
 
   /** Forget where the hands were, for teleports and turns. */
   resetHands() {
-    for (const h of this.hands) { h.ready = h.touch = h.settle = false; h.hold = h.ignore = null; h.free = 0; }
-    this.history.length = 0;
+    for (const h of this.hands) { h.ready = h.touch = h.slide = h.settle = false; h.hold = h.ignore = null; h.free = 0; }
+    this.history.length = this.strokes.length = 0; this.gliding = false;
   }
 
   /** Become an animal: its size, strength and speed. No argument means a plain full-size body. */
@@ -68,8 +84,8 @@ export class Locomotion {
 
   /** A sudden burst, for dashes and lunges. Hands come free so they don't stop it. */
   burst(v) {
-    this.vel.copy(v); this.history.length = 0; this.grounded = false;
-    for (const h of this.hands) { h.touch = h.settle = false; h.hold = null; h.free = .25; }
+    this.vel.copy(v); this.history.length = this.strokes.length = 0; this.grounded = this.gliding = false;
+    for (const h of this.hands) { h.touch = h.slide = h.settle = false; h.hold = null; h.free = .25; }
   }
 
   /** Put the player's head above a point on the ground. */
@@ -89,22 +105,30 @@ export class Locomotion {
     _free.copy(this.vel).multiplyScalar(dt);            // how the body moves if no hand is planted
     const was = this.hands.some(h => h.touch);
 
-    let count = 0; _fix.set(0, 0, 0);
+    let count = 0; _fix.set(0, 0, 0); _lift.set(0, 0, 0); _t.set(0, 0, 0); let glides = 0;
     this.hands.forEach((h, i) => {
-      if (!this._hand(h, input.hands[i], dt)) return;
-      _w.copy(h.anchor).sub(this.toWorld(input.hands[i].pos, _real));
-      if (h.settle) { if (_w.length() < .02 * S) h.settle = false; _w.clampLength(0, this.tune.hand.settleSpeed * S * dt); }
-      _fix.add(_w); count++;
+      if (this._hand(h, input.hands[i], dt)) {
+        _w.copy(h.anchor).add(h.give).sub(this.toWorld(input.hands[i].pos, _real));
+        if (h.settle) { if (_w.length() < .02 * S) h.settle = false; _w.clampLength(0, this.tune.hand.settleSpeed * S * dt); }
+        _fix.add(_w); count++;
+      } else if (h.slide && h.press > this.tune.hand.light * S) {
+        // Gliding: the hand holds the body up without holding it back.
+        _w.copy(h.normal).multiplyScalar(h.press - this.tune.hand.light * S).clampLength(0, (h.settle ? this.tune.hand.settleSpeed : move.pushMax) * S * dt);
+        if (_w.lengthSq() > _lift.lengthSq()) _lift.copy(_w); _t.add(h.own); glides++;
+      } else h.settle = false;
     });
 
-    _step.copy(_free);
-    if (count) _step.copy(_fix.divideScalar(count)).clampLength(0, move.pushMax * S * dt);
-
-    if (count) this.vel.set(0, 0, 0);
-    else if (was) this._launch();
-    this.history.push({ v: _step.clone().divideScalar(dt), t: dt });
-    let total = this.history.reduce((s, x) => s + x.t, 0);
-    while (this.history.length > 1 && total - this.history[0].t >= move.launchWindow - 1e-6) total -= this.history.shift().t;
+    if (count) {
+      _step.copy(_fix.divideScalar(count));
+      const more = _lift.dot(UP) - _step.y; if (glides && more > 0) _step.y += more;
+      _step.clampLength(0, move.pushMax * S * dt);
+      this.vel.set(0, 0, 0); this.strokes.length = 0; this.gliding = false;
+    } else {
+      _step.copy(_free).add(_lift);
+      if (was) this._launch();
+      if (glides) this._glide(_t.divideScalar(-glides), dt); else if (this.gliding) this._kick();
+    }
+    this._remember(this.history, _step.clone().divideScalar(dt), dt);
 
     this.moveBody(_step, dt);
 
@@ -114,9 +138,41 @@ export class Locomotion {
       if (!input.hands[i].tracked) return;
       if (h.touch) { h.pos.copy(h.anchor); return; }
       this.toWorld(input.hands[i].pos, _real);
-      if (h.free <= 0 && this._sweep(h, h.pos, _real)) { this._contact(h, h.pos.distanceTo(_real) / dt); h.pos.copy(h.anchor); }
-      else h.pos.copy(_real);
+      if (h.free > 0) { h.pos.copy(_real); return; }
+      const before = h.slide, speed = h.pos.distanceTo(_real) / dt; h.slide = this._trace(h, h.pos, _real);
+      if (h.slide && !before) this._contact(h, speed); h.pos.copy(_at);
     });
+  }
+
+  _remember(list, v, t) {
+    list.push({ v, t }); let total = list.reduce((s, x) => s + x.t, 0);
+    while (list.length > 1 && total - list[0].t >= this.tune.move.launchWindow - 1e-6) total -= list.shift().t;
+  }
+  _average(list, out) {
+    let t = 0; out.set(0, 0, 0); for (const x of list) { out.addScaledVector(x.v, x.t); t += x.t; }
+    return t ? out.divideScalar(t) : out;
+  }
+
+  /** Hands pressed on the floor while moving. `push` is the speed they would give the body. */
+  _glide(push, dt) {
+    const { move } = this.tune, v = this.vel, speed = Math.hypot(v.x, v.z) || 1, along = (push.x * v.x + push.z * v.z) / speed;
+    this.gliding = true; this._remember(this.strokes, push.clone(), dt);
+    if (v.y < 0) v.y = 0;
+    const f = Math.exp(-(along < -move.brakeAt * this.scale ? move.brake : along > move.launchMin * this.scale ? 0 : move.handFriction) * dt); v.x *= f; v.z *= f;
+  }
+
+  /** The hands have left the floor: add their push to the speed you already had. */
+  _kick() {
+    const { move } = this.tune, v = this.vel, speed = Math.hypot(v.x, v.z);
+    this._average(this.strokes, _w); this.strokes.length = 0; this.gliding = false;
+    if (_w.length() < move.launchMin) return;
+    _w.multiplyScalar(move.launch * this.power);
+    const push = Math.hypot(_w.x, _w.z), along = speed ? (_w.x * v.x + _w.z * v.z) / speed : push;
+    if (along > 0 && push > .01) {                      // faster of the two, steering towards the push
+      _d.set(v.x + _w.x, 0, v.z + _w.z).normalize().multiplyScalar(Math.max(speed, push)); v.x = _d.x; v.z = _d.z;
+    }
+    v.y = Math.max(v.y, _w.y); v.clampLength(0, Math.max(this.topSpeed, speed));
+    this.onEvent({ type: 'launch', speed: v.length() });
   }
 
   trackHead(head) {
@@ -141,8 +197,8 @@ export class Locomotion {
     if (held.length) { pivot.set(0, 0, 0); held.forEach(h => pivot.add(h.anchor)); pivot.divideScalar(held.length); }
     this.pos.sub(pivot).applyAxisAngle(UP, a).add(pivot);
     this.yaw += a; this.vel.applyAxisAngle(UP, a);
-    for (const e of this.history) e.v.applyAxisAngle(UP, a);
-    for (const h of this.hands) if (!h.hold) { h.ready = h.touch = false; }
+    for (const e of [...this.history, ...this.strokes]) e.v.applyAxisAngle(UP, a);
+    for (const h of this.hands) { h.give.applyAxisAngle(UP, a); if (!h.hold) h.ready = h.touch = h.slide = false; }
     this._updateHead();
   }
 
@@ -163,49 +219,84 @@ export class Locomotion {
     // Lost or stretched too far: reach out again from the head, so a hand can never
     // turn up on the far side of a wall.
     let fresh = false;
-    if (!h.ready || (h.free <= 0 && h.pos.distanceTo(_real) > T.maxReach * S)) {
-      h.touch = h.settle = false; h.hold = null; h.ready = fresh = true; h.pos.copy(this.head);
+    if (!h.ready || (h.free <= 0 && !h.slide && h.pos.distanceTo(_real) > T.maxReach * S)) {
+      h.touch = h.slide = h.settle = false; h.hold = null; h.ready = fresh = true; h.pos.copy(this.head); h.last.copy(inp.pos);
     }
+    h.own.copy(inp.pos).sub(h.last).multiplyScalar(S / dt).applyAxisAngle(UP, this.yaw); h.last.copy(inp.pos);
 
     if (!h.hold) {
-      const before = h.touch;
-      h.touch = h.free <= 0 && this._sweep(h, h.pos, _want);
-      const at = h.touch ? h.anchor : _want;
-      if (fresh && h.touch) h.settle = h.anchor.distanceTo(_want) > .04 * S;
-      const solid = h.grip && this.world.climbable(at, R + T.grabRange * S);
+      const before = h.touch || h.slide;
+      if (h.free > 0) h.touch = h.slide = false;
+      else if (h.touch) this._stay(h, R);
+      if (!h.touch && h.free <= 0) {
+        h.slide = this._trace(h, h.pos, _want);
+        if (h.slide && this._plants(h, dt)) {
+          h.touch = true; h.slide = false; h.anchor.copy(_at);
+          h.give.copy(h.normal).multiplyScalar(-Math.min(h.press, T.light * S));
+        }
+        if (fresh && (h.touch || h.slide)) h.settle = h.press > .04 * S;
+      }
+      _at.copy(h.touch ? h.anchor : h.slide ? _at : _want);
+      const solid = h.grip && this.world.climbable(_at, R + T.grabRange * S);
       if (solid) {
-        h.hold = solid; h.touch = true; h.ignore = null; h.free = 0; h.anchor.copy(at);
-        this.world.normal(at, h.normal);
+        h.hold = solid; h.touch = true; h.slide = false; h.ignore = null; h.free = 0; h.anchor.copy(_at); h.give.set(0, 0, 0);
+        this.world.normal(_at, h.normal);
         this.onEvent({ type: 'grab', hand: h.index, pos: h.anchor });
-      } else if (h.touch && !before) this._contact(h, fresh ? 0 : h.pos.distanceTo(_want) / dt);
+      } else if ((h.touch || h.slide) && !before) this._contact(h, fresh ? 0 : h.pos.distanceTo(_want) / dt);
     }
     return h.touch;
   }
 
-  /** Move a hand from one place to another, stopping at the first surface. */
-  _sweep(h, from, to) {
-    const T = this.tune.hand, R = T.radius * this.scale - 1e-4, W = this.world;
-    if (h.touch && W.dist(to, h.ignore) < R) { h.anchor.copy(h.pos); return true; }   // planted hands stay planted
-    const k = Math.max(1, Math.ceil(from.distanceTo(to) / (T.sweepStep * this.scale)));
-    for (let i = 1; i <= k; i++) {
-      _c.lerpVectors(from, to, i / k);
-      const d = W.dist(_c, h.ignore);
-      if (d < R) { W.normal(_c, h.normal, h.ignore); h.anchor.copy(_c).addScaledVector(h.normal, R + 1e-4 - d); return true; }
-    }
-    return false;
+  /** Is this hand really pushing, or only brushing past? Uses the surface `_trace` just found. */
+  _plants(h, dt) {
+    const T = this.tune.hand, S = this.scale;
+    if (h.press < T.light * S) return false;            // a light touch
+    const v = this.vel, floor = h.normal.y >= T.floorSlope, into = -h.own.dot(h.normal);
+    const past = Math.hypot(v.x, v.z) > T.plantBelow;   // slower than this, any press is a push
+    // Walls and trunks catch you unless you're running along them with a hand trailing.
+    return !past || (!floor && (into > T.wallPush * S || Math.abs(_w.set(v.x, 0, v.z).dot(h.normal)) > .5 * Math.hypot(v.x, v.z)));
   }
 
-  _contact(h, speed) { h.touch = true; this.onEvent({ type: 'contact', hand: h.index, speed, pos: h.anchor }); }
+  /** Does a planted hand stay planted? Lifting it lets go without dragging the body back down. */
+  _stay(h, R) {
+    const up = _w.copy(_want).sub(h.anchor).sub(h.give).dot(h.normal);
+    if (up > 0) h.give.addScaledVector(h.normal, up);
+    if (h.give.dot(h.normal) > 1e-4 || this.world.dist(_want, h.ignore) >= R) h.touch = false;
+  }
 
+  /**
+   * Move a hand from one place to another, sliding along anything in the way. Leaves the
+   * end point in `_at`, and fills in `press` and `normal`. Returns true if it's touching.
+   */
+  _trace(h, from, to) {
+    const T = this.tune.hand, R = T.radius * this.scale - 1e-4, W = this.world, len = from.distanceTo(to);
+    const k = Math.max(1, Math.ceil(len / (T.sweepStep * this.scale))); let hit = false;
+    _at.copy(from); _d.copy(to).sub(from).divideScalar(k);
+    for (let i = 0; i < k; i++) {
+      _at.add(_d); hit = false;
+      for (let it = 0; it < 3; it++) {
+        const d = W.dist(_at, h.ignore); if (d >= R) break;
+        W.normal(_at, h.normal, h.ignore); _at.addScaledVector(h.normal, R + 1e-4 - d); hit = true;
+      }
+    }
+    h.press = _w.copy(to).sub(_at).length();
+    return hit;
+  }
+
+  _contact(h, speed) { this.onEvent({ type: 'contact', hand: h.index, speed, pos: h.pos }); }
+
+  /** Planted hands have come off: launch with the body's recent speed. */
   _launch() {
-    const { move } = this.tune, k = this.power;
-    const total = this.history.reduce((s, x) => s + x.t, 0);
-    if (!total) return;
-    _w.set(0, 0, 0);
-    for (const x of this.history) _w.addScaledVector(x.v, x.t / total);
+    const { move } = this.tune; this._average(this.history, _w);
     if (_w.length() < move.launchMin) return;
-    this.vel.copy(_w).multiplyScalar(move.launch * k).clampLength(0, this.topSpeed);
+    this.vel.copy(_w).multiplyScalar(move.launch * this.power).clampLength(0, this.topSpeed);
     this.onEvent({ type: 'launch', speed: this.vel.length() });
+  }
+
+  /** The two balls that make up the body. True if either would be inside something. */
+  _blocked(rise) {
+    const b = this.tune.body, S = this.scale;
+    return [[0, b.headRadius], [b.chestDrop, b.chestRadius]].some(([drop, r]) => { _t.copy(this.head); _t.y += rise - drop * S; return this.world.dist(_t) < r * S - 1e-4; });
   }
 
   /** Move the body, in small enough pieces that it can't skip through a wall. */
@@ -220,13 +311,18 @@ export class Locomotion {
         const d = this.world.dist(_c);
         if (d >= r * S) continue;
         this.world.normal(_c, _n);
+        // Low edges and bumps: ride up over them and keep going. Anything taller is a wall.
+        if (_n.y > b.bumpSlope && _n.y < .98 && !this._blocked(b.bump * S)) {
+          this.pos.y += Math.min(b.bump * S, (r * S - d) / _n.y); if (this.vel.y < 0) this.vel.y = 0;
+          this.grounded = true; continue;
+        }
         this.pos.addScaledVector(_n, r * S - d);
         const v = this.vel.dot(_n); if (v < 0) this.vel.addScaledVector(_n, -v);
         if (_n.y > .6) this.grounded = true;
       }
     }
     if (this.grounded) {
-      const f = Math.exp(-this.tune.move.groundFriction * dt); this.vel.x *= f; this.vel.z *= f;
+      const m = this.tune.move, slow = Math.hypot(this.vel.x, this.vel.z) < m.stopBelow, f = Math.exp(-(slow ? m.stopFriction : m.groundFriction) * dt); this.vel.x *= f; this.vel.z *= f;
       if (!wasGrounded && fall > 1.5) this.onEvent({ type: 'land', speed: fall, pos: this.head });
     }
     this._updateHead();

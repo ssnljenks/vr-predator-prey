@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { V, clamp } from './math.js';
 import { TUNE } from '../tuning.js';
+import { Footprints } from './footprints.js';
 
-const DROPS = 220, SPLATS = 240, CHUNKS = 60, PUFFS = 24, SCENT = 220;
+const DROPS = 220, SPLATS = 240, CHUNKS = 60, PUFFS = 24;
 const rnd = (a = 0, b = 1) => a + Math.random() * (b - a), HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 
-/** Blood, loose chunks, the bloodless puff, and the wolf's scent trail. */
+/** Blood, loose chunks, the bloodless puff, and the footprints a wolf can follow. */
 export class Effects {
   constructor(scene) {
     const make = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; for (let i = 0; i < n; i++) m.setMatrixAt(i, HIDE); scene.add(m); return m; };
@@ -16,9 +17,8 @@ export class Effects {
     this.splats = make(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({ color: 0x5a070c, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), SPLATS);
     this.chunks = make(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), CHUNKS);
     this.puffs = make(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0xa09c92, transparent: true, opacity: .55, flatShading: true }), PUFFS);
-    this.scent = make(new THREE.IcosahedronGeometry(.055, 0), new THREE.MeshBasicMaterial({ color: 0x9fd05a, transparent: true, opacity: .7, fog: false }), SCENT);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion(); this.n = V(); this.s = V(); this.colors = [0x8a1f22, 0x6d1518, 0xcfc09a].map(c => new THREE.Color(c));
-    this.clear(); this.scent.visible = false;
+    this.clear(); this.prints = new Footprints(scene);
   }
   get level() { return TUNE.goreLevels[TUNE.gore]; }
 
@@ -50,11 +50,11 @@ export class Effects {
 
   splat(p, normal, size) {
     this.q.setFromUnitVectors(this.s.set(0, 0, 1), normal).multiply(this.q2.setFromAxisAngle(this.s.set(0, 0, 1), rnd(0, 6.3)));
-    this.splats.setMatrixAt(this.splatAt, this.m.compose(this.n.copy(p).addScaledVector(normal, rnd(.004, .012)), this.q, this.s.set(size, size * rnd(.6, 1), 1)));
+    this.splats.setMatrixAt(this.splatAt, this.m.compose(this.n.copy(p).addScaledVector(normal, rnd(.008, .016)), this.q, this.s.set(size, size * rnd(.6, 1), 1)));
     this.splatAt = (this.splatAt + 1) % SPLATS; this.splatCount++; this.splats.visible = true; this.splats.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt, world, round, showScent) {
+  update(dt, world, round, showPrints) {
     let live = 0; const out = V();
     if (this.drops.visible) {
       this.dropList.forEach((d, i) => {
@@ -81,11 +81,6 @@ export class Effects {
     this.puffList = this.puffList.filter(p => (p.t -= dt) > 0); this.puffs.visible = this.puffList.length > 0; this.puffs.count = this.puffList.length;
     this.puffList.forEach((p, i) => { p.p.addScaledVector(p.v, dt); p.v.multiplyScalar(1 - 2 * dt); const s = p.s * clamp(p.t * 1.6, 0, 1); this.puffs.setMatrixAt(i, this.m.makeScale(s, s, s).setPosition(p.p)); }); this.puffs.instanceMatrix.needsUpdate = true;
 
-    this.scent.visible = !!showScent; if (!showScent) return;
-    let n = 0; for (const s of round.scent) {
-      if (n >= SCENT || !s.owner.alive) continue; const k = 1 - (round.clock - s.t) / TUNE.scent.lasts;
-      this.scent.setMatrixAt(n++, this.m.makeScale(k, k, k).setPosition(s.pos.x, s.pos.y + .06, s.pos.z));
-    }
-    this.scent.count = n; this.scent.instanceMatrix.needsUpdate = true;
+    this.prints.update(showPrints ? round.tracks : null, round?.clock);
   }
 }
